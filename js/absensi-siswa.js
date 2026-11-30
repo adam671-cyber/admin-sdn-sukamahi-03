@@ -526,7 +526,9 @@ function asBuatPdf(st, meta, sel) {
     row.push(r.S ? String(r.S) : '', r.I ? String(r.I) : '', r.A ? String(r.A) : '');
     return row;
   });
-  body.push([{ content: 'JUMLAH', colSpan: 4 }, ...Array.from({ length: n }, () => ''), st.tot.S ? String(st.tot.S) : '0', st.tot.I ? String(st.tot.I) : '0', st.tot.A ? String(st.tot.A) : '0']);
+  /* colSpan harus 5 (No–L/P): bila 4, sel L/P kekosongan dan total S/I/A
+     bergeser satu kolom ke kiri sehingga tak sejajar header S I A. */
+  body.push([{ content: 'JUMLAH', colSpan: 5 }, ...Array.from({ length: n }, () => ''), st.tot.S ? String(st.tot.S) : '0', st.tot.I ? String(st.tot.I) : '0', st.tot.A ? String(st.tot.A) : '0']);
 
   // Tinggi baris dikompresi otomatis bila rombelnya besar, agar blok RESUME + tanda
   // tangan tetap muat di halaman F4 landscape yang sama (H = 215mm). Kelas kecil
