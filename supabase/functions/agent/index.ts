@@ -73,7 +73,23 @@ Deno.serve(async (req) => {
     ? createClient(Deno.env.get('SUPABASE_URL')!, serviceKey)
     : sbAuth;
 
-  const { messages } = await req.json();
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return Response.json({ error: 'Permintaan tidak valid.' }, { status: 400, headers });
+  }
+  // Validasi riwayat chat: hanya role user/assistant, isi string, dibatasi
+  // jumlah dan panjang agar payload raksasa tidak membengkakkan biaya Gemini.
+  const messages = Array.isArray(body?.messages)
+    ? body.messages
+      .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .slice(-20)
+      .map((m: any) => ({ role: m.role, content: m.content.slice(0, 8000) }))
+    : [];
+  if (!messages.length) {
+    return Response.json({ error: 'Pesan diperlukan.' }, { status: 400, headers });
+  }
   const hari = new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'full' });
   const tglHariIni = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
   const [rt, rg, rd, rmm, rmk, cmm, cmk, rp, rj] = await Promise.all([
@@ -151,7 +167,7 @@ ${konteks}
     headers: { 'content-type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY')! },
     body: JSON.stringify({
       system_instruction: { parts: [{ text: systemInstruction }] },
-      contents: (messages ?? []).slice(-20).map((m: any) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      contents: messages.map((m: any) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
       generationConfig: { maxOutputTokens: 800 }
     })
   });

@@ -75,15 +75,13 @@ def set_frame_options(response):
     )
     return response
 
-UPLOAD_FOLDER = os.path.join(base_dir, 'static', 'uploads')
-app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024
 
 # ==========================================
-# 3. KONFIGURASI GEMINI AI (via Supabase Edge Function)
+# 3. KONFIGURASI AI (Agnes AI via Supabase Edge Function)
 # ==========================================
-# API key Gemini tidak disimpan di Python, hanya di Supabase Secrets
-# Python memanggil Edge Function generate-modul di Supabase
+# API key Agnes tidak disimpan di Python, hanya di Supabase Secrets.
+# Python memanggil Edge Function generate-modul di Supabase.
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
 
@@ -107,27 +105,32 @@ def _post_edge(payload, timeout=240):
         raise RuntimeError(f"Edge Function error: {response.status_code} - {response.text}")
     data = response.json()
     if 'error' in data:
-        raise RuntimeError(f"Gemini error: {data['error']}")
+        raise RuntimeError(f"AI error: {data['error']}")
     return data
 
-def call_gemini_via_supabase(prompt, model="gemini-3.7-flash", temperature=0.7,
-                             max_output_tokens=4096, timeout=140):
-    """Panggil Gemini melalui Supabase Edge Function untuk keamanan.
+def call_ai_via_supabase(prompt, temperature=0.7,
+                         max_output_tokens=4096, timeout=140):
+    """Panggil Agnes AI melalui Supabase Edge Function untuk keamanan.
+
+    Nama model TIDAK dikirim dari Flask; Edge Function memilihnya dari secret
+    AGNES_MODEL agar konfigurasi hanya ada di satu tempat (Supabase Secrets).
 
     timeout default 140 detik: di bawah batas wall-clock worker Supabase
     (150 detik di plan Free), agar panggilan yang akan di-kill oleh
-    Supabase gagal cepat dan bisa di-retry oleh gemini_retry().
+    Supabase gagal cepat dan bisa di-retry oleh ai_retry().
     """
     return _post_edge({
         "prompt": prompt,
-        "model": model,
         "temperature": temperature,
         "maxOutputTokens": max_output_tokens
     }, timeout=timeout).get('text', '')
 
-def generate_gambar_via_supabase(prompt, model="gemini-3.7-flash"):
-    """Generate gambar; mengembalikan list data URI (base64)."""
-    data = _post_edge({"prompt": prompt, "model": model, "generateImage": True}, timeout=60)
+def generate_gambar_via_supabase(prompt):
+    """Generate gambar via Agnes AI; mengembalikan list data URI (base64).
+
+    Model gambar dipilih server-side lewat secret AGNES_IMAGE_MODEL.
+    """
+    data = _post_edge({"prompt": prompt, "generateImage": True}, timeout=120)
     return [f"data:{im.get('mimeType', 'image/png')};base64,{im['data']}" for im in data.get('images', [])]
 
 # ==========================================
@@ -146,7 +149,7 @@ MAKS_RETRY = 3
 
 
 def _is_retriable(err):
-    """Apakah error Gemini/Edge Function layak dicoba lagi?"""
+    """Apakah error AI/Edge Function layak dicoba lagi?"""
     pesan = str(err).lower()
     markers = (
         "546", "worker_resource_limit", "429", "500", "502", "503", "504",
@@ -155,17 +158,17 @@ def _is_retriable(err):
     return any(m in pesan for m in markers)
 
 
-def gemini_retry(prompt, model="gemini-3.7-flash", temperature=0.7,
-                 max_output_tokens=TOKEN_PER_SEKSI):
-    """Panggil Gemini via Edge Function dengan retry + backoff (5s, 20s).
+def ai_retry(prompt, temperature=0.7,
+             max_output_tokens=TOKEN_PER_SEKSI):
+    """Panggil Agnes AI via Edge Function dengan retry + backoff (5s, 20s).
 
     Hanya error sementara (546/429/5xx/timeout) yang dicoba ulang;
     error lain (mis. 401 auth) langsung dilempar.
     """
     for percobaan in range(1, MAKS_RETRY + 1):
         try:
-            return call_gemini_via_supabase(
-                prompt, model, temperature, max_output_tokens,
+            return call_ai_via_supabase(
+                prompt, temperature, max_output_tokens,
                 timeout=TIMEOUT_PER_PANGGILAN,
             )
         except Exception as e:
@@ -173,11 +176,11 @@ def gemini_retry(prompt, model="gemini-3.7-flash", temperature=0.7,
                 raise
             # Backoff: 5s lalu 20s — cukup panjang untuk "high demand" (503)
             # tanpa membuat total menunggu seluruh section membengkak.
-            print(f"[portal] retry {percobaan}/{MAKS_RETRY - 1} untuk Gemini: {e}")
+            print(f"[portal] retry {percobaan}/{MAKS_RETRY - 1} untuk AI: {e}")
             time.sleep(5 if percobaan == 1 else 20)
 
 
-def generate_dokumen_per_section(daftar_section, model="gemini-3.7-flash", temperature=0.7):
+def generate_dokumen_per_section(daftar_section, temperature=0.7):
     """Jalankan daftar section (judul, prompt, max_tokens) berurutan.
 
     Teks section sebelumnya disisipkan ke prompt section berikutnya sebagai
@@ -199,7 +202,7 @@ def generate_dokumen_per_section(daftar_section, model="gemini-3.7-flash", tempe
             prompt_penuh = prompt
         mulai = time.time()
         try:
-            teks = gemini_retry(prompt_penuh, model, temperature, maks)
+            teks = ai_retry(prompt_penuh, temperature, maks)
         except Exception as e:
             print(f"[portal] section '{judul}' gagal setelah retry ({time.time() - mulai:.0f}s): {e}")
             peringatan = (
@@ -772,12 +775,10 @@ def dashboard():
                     TOKEN_PER_SEKSI,
                 ))
 
-        # Minta Respon dari Gemini AI (via Supabase Edge Function)
+        # Minta Respon dari Agnes AI (via Supabase Edge Function)
         try:
-            gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
-            
             # Langkah 1: Dapatkan teks per section (anti limit worker Supabase) + retry
-            hasil, peringatan = generate_dokumen_per_section(daftar_section, gemini_model, 0.7)
+            hasil, peringatan = generate_dokumen_per_section(daftar_section, 0.7)
             if peringatan:
                 print(peringatan)
 
@@ -787,8 +788,7 @@ def dashboard():
                     f"Buat satu gambar ilustrasi edukatif, berwarna, ramah anak SD, tanpa teks, "
                     f"untuk materi '{topik}' pelajaran {mapel}. {catatan_opsional}"
                 )
-                gambar_urls = generate_gambar_via_supabase(
-                    prompt_gambar, os.getenv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image"))
+                gambar_urls = generate_gambar_via_supabase(prompt_gambar)
             except Exception as err_img:
                 import traceback
                 traceback.print_exc()
@@ -921,9 +921,8 @@ def kurikulum():
         ]
 
         try:
-            gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
             # Generate per section (anti limit worker Supabase) + retry
-            hasil, peringatan = generate_dokumen_per_section(daftar_section, gemini_model, 0.7)
+            hasil, peringatan = generate_dokumen_per_section(daftar_section, 0.7)
             if peringatan:
                 print(peringatan)
 
@@ -1003,25 +1002,6 @@ def hapus_riwayat(id_doc):
     except Exception as e:
         print(f"Gagal menghapus riwayat: {e}")
     return redirect(url_for('riwayat'))
-
-@app.route('/download_word', methods=['POST'])
-@wajib_login
-def download_word():
-    content = request.form.get('content', '')
-    # Sanitasi nama file: hanya huruf/angka/underscore, batasi panjang (anti header injection).
-    topik = re.sub(r'[^A-Za-z0-9_-]+', '_', request.form.get('topik', 'RPP')).strip('_') or 'RPP'
-    topik = topik[:60]
-    if len(content) > 2_000_000:
-        content = content[:2_000_000]
-    return Response(
-        content,
-        mimetype="text/plain",
-        headers={
-            "Content-Disposition": f"attachment;filename=RPP_{topik}.txt",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "no-store",
-        }
-    )
 
 @app.route('/simpan_word', methods=['POST'])
 @wajib_login

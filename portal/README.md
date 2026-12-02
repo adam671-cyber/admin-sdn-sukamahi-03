@@ -17,7 +17,7 @@ site can stay at the repository root.
   - `PORTAL_SECRET` (a new random value; must match the `PORTAL_SECRET` secret
     set for the Supabase Edge Function — without it, calls to `generate-modul`
     fail with 401 "Belum login")
-- Do not set `GEMINI_API_KEY` here; Gemini is called through the Supabase Edge
+- Do not set `AGNES_API_KEY` here; Agnes AI is called through the Supabase Edge
   Function and its key belongs only in Supabase Function Secrets.
 
 After the project is deployed, put its exact `https://...vercel.app` URL in
@@ -25,5 +25,6 @@ After the project is deployed, put its exact `https://...vercel.app` URL in
 to the admin site's `frame-src` CSP and this portal's `frame-ancestors` CSP.
 
 The app uses Firestore for history. Vercel's function filesystem is temporary,
-so generated files must not be written to `static/uploads`; image generation
-and local image persistence are therefore not enabled here.
+so generated files must not be written to local disk. Illustrations are
+generated through the `generate-modul` Edge Function and embedded directly as
+base64 data URIs, so nothing is persisted to local storage.

@@ -515,7 +515,6 @@ function asBuatPdf(st, meta, sel) {
     ],
     [...Array.from({ length: n }, (_, i) => String(i + 1)), 'S', 'I', 'A'],
   ];
-  const cut = asCutoff(asBulan);
   const body = st.baris.map((r, i) => {
     const row = [String(i + 1), r.s.nis || '', r.s.nisn || '', r.s.nama, r.s.jenis_kelamin === 'Laki-laki' ? 'L' : r.s.jenis_kelamin === 'Perempuan' ? 'P' : ''];
     for (let d = 1; d <= n; d++) {
@@ -687,7 +686,6 @@ function asBuatSheet(X, st, meta, sel) {
     }
   }
 
-  const cut = asCutoff(asBulan);
   st.baris.forEach((r, i) => {
     const rr = 7 + i;
     const setSel = (c, v, s) => { const a = X.utils.encode_cell({ r: rr, c }); ws[a] = s ? { t: 's', v: String(v), s } : (v === 0 ? { t: 'n', v } : { t: 's', v: String(v) }); };

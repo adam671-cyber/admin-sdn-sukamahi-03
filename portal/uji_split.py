@@ -4,7 +4,7 @@ Jalankan dari repo root:  python portal/uji_split.py
 
 Menggunakan TestClient Flask + kuki sesi HMAC palsu (role admin) sehingga
 alur route /dashboard berjalan apa adanya (termasuk generate_dokumen_per_section
-dan gemini_retry). Kriteria sukses:
+dan ai_retry). Kriteria sukses:
 - STATUS 200
 - semua section selesai < 150 detik (lihat baris "[portal] section ... selesai")
 - tidak ada 546 WORKER_RESOURCE_LIMIT / tidak ada "[PERINGATAN]"

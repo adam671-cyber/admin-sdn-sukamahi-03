@@ -99,14 +99,9 @@ create table if not exists staf (
 alter table staf enable row level security;
 drop policy if exists "staf baca sendiri" on staf;
 create policy "staf baca sendiri" on staf for select to authenticated using (user_id = auth.uid());
-create or replace function public.is_staf() returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.staf where user_id = auth.uid());
-$$;
-grant execute on function public.is_staf() to authenticated;
--- PENTING: policy akses data inti TIDAK lagi memakai is_staf() untuk ALL.
--- is_staf() hanya mengecek keanggotaan tabel staf, tanpa melihat role maupun
--- profiles.is_active — akibatnya guru/pegawai bisa mengubah/menghapus data
--- sekolah dan akun nonaktif tetap punya akses penuh.
+-- PENTING: policy akses data inti TIDAK boleh hanya mengecek keanggotaan tabel
+-- staf, tanpa melihat role maupun profiles.is_active — akibatnya guru/pegawai
+-- bisa mengubah/menghapus data sekolah dan akun nonaktif tetap punya akses penuh.
 -- Policy yang benar (baca = staf aktif, tulis = admin aktif) dibuat di bagian
 -- "2c" di bawah, setelah fungsi is_admin()/am_active() didefinisikan.
 drop policy if exists "staf tugas" on tugas;

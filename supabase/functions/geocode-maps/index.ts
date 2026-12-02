@@ -11,9 +11,12 @@ const ORIGIN_DIIZINKAN = [
 
 function getCorsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? '';
-  const allowOrigin = ORIGIN_DIIZINKAN.includes(origin) ? origin : ORIGIN_DIIZINKAN[0];
+  if (!ORIGIN_DIIZINKAN.includes(origin)) {
+    // Asal tak dikenal: jangan kirim Access-Control-Allow-Origin apa pun.
+    return { 'Vary': 'Origin' };
+  }
   return {
-    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-supabase-api-version',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin',

@@ -246,7 +246,7 @@ Deno.serve(async (req) => {
     return await handle(req);
   } catch (e) {
     console.error(e);
-    return Response.json({ error: e instanceof Error ? e.message : 'Kesalahan server' }, { status: 500, headers });
+    return Response.json({ error: e instanceof Error ? e.message : 'Kesalahan server' }, { status: 500, headers: cors(req) });
   }
 });
 
