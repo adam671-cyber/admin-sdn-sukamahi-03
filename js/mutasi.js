@@ -304,7 +304,7 @@ function bukaModalDetail(d, type) {
   const fields = isMasuk ? FIELD_MASUK : FIELD_KELUAR;
 
   $('#md-nama').textContent = d.nama_siswa || 'Detail Siswa';
-  $('#md-sub').textContent = (isMasuk ? 'Mutasi Masuk' : 'Mutasi Keluar') + (d.no_surat ? ' â€¢ No. ' + d.no_surat : '');
+  $('#md-sub').textContent = (isMasuk ? 'Mutasi Masuk' : 'Mutasi Keluar') + (d.no_surat ? ' • No. ' + d.no_surat : '');
 
   let lastGroup = '';
   $('#md-isi').innerHTML = `
@@ -424,9 +424,10 @@ $('#view-mutasi-keluar').onclick = async e => {
   }
 };
 
-$('#md-tutup').onclick = tutupModalDetail;
 $('#modal-mutasi-detail').onclick = e => {
-  if (e.target.id === 'modal-mutasi-detail' || e.target.id === 'mda-tutup') tutupModalDetail();
+  // satu jalur tutup untuk backdrop, tombol X header (md-tutup), dan tombol Tutup footer (mda-tutup)
+  // pakai closest() agar klik pada ikon SVG di dalam tombol X tetap terdeteksi
+  if (e.target.id === 'modal-mutasi-detail' || e.target.closest('#md-tutup, #mda-tutup')) tutupModalDetail();
   else if (e.target.id === 'mda-edit') {
     const item = currentModalItem, type = currentModalType;
     tutupModalDetail();
@@ -580,7 +581,7 @@ function generatePdfKeluar(d) {
 }
 
 /* ==========================================================
-   GENERATE WORD (.doc) â€” FORMAT F4 & TANPA PROMPT CONVERT
+   GENERATE WORD (.doc) — FORMAT F4 & TANPA PROMPT CONVERT
    ========================================================== */
 function downloadAsWord(html, filename) {
   /* HTML biasa ber-prefix BOM — Word membukanya langsung sebagai dokumen
@@ -783,7 +784,7 @@ function generateWordKeluar(d) {
 }
 
 /* ==========================================================
-   PRINT â€” FORMAT F4 FOLIO (FIT PROPOSIONAL 1 LEMBAR)
+   PRINT — FORMAT F4 FOLIO (FIT PROPOSIONAL 1 LEMBAR)
    ========================================================== */
 function openPrintWindow(html, title) {
   const win = window.open('', '_blank');
@@ -836,11 +837,14 @@ function printKeluar(d) {
 }
 
 /* ==========================================================
-   UPLOAD BATCH (Excel) â€” header kolom = key FIELD_*
+   UPLOAD BATCH (Excel) — header kolom = key FIELD_*
    ========================================================== */
 let batchType = 'masuk', batchRows = [];
 const batchFields = () => batchType === 'masuk' ? FIELD_MASUK : FIELD_KELUAR;
 const batchTable = () => batchType === 'masuk' ? MUTASI_MASUK_TABLE : MUTASI_KELUAR_TABLE;
+/* Batas per request insert Supabase — file besar dipecah agar tidak kena limit payload/timeout */
+const UKURAN_CHUNK_BATCH = 200;
+
 async function unduhTemplateBatch(type) {
   let X;
   try { X = await muatXlsx(); } catch (e) { return alert(galatXlsx(e)); }
@@ -891,18 +895,42 @@ $('#mb-file').onchange = async (e) => {
 
 $('#mb-simpan').onclick = async () => {
   if (!batchRows.length) return alert('Belum ada data. Pilih file Excel sesuai format dulu.');
+  const type = batchType;
+  const table = batchTable();
   const rows = batchRows.map((r) => ({ ...r, diperbarui: new Date().toISOString() }));
-  if (batchType === 'masuk') rows.forEach((r) => { if (!r.nisn) delete r.nisn; });
-  // ponytail: single insert ok s/d ~500 baris; pecah jadi chunk 200 + progress bar bila file rutin >500 baris.
-  const { error } = await sb.from(batchTable()).insert(rows);
-  if (error) return alert(galat(error, 'Gagal menyimpan batch'));
+  if (type === 'masuk') rows.forEach((r) => { if (!r.nisn) delete r.nisn; });
+
+  const btn = $('#mb-simpan');
+  btn.disabled = true;
+  let tersimpan = 0;
+  try {
+    for (let i = 0; i < rows.length; i += UKURAN_CHUNK_BATCH) {
+      const potongan = rows.slice(i, i + UKURAN_CHUNK_BATCH);
+      $('#mb-hasil').textContent = `Menyimpan ${tersimpan}/${rows.length} baris...`;
+      const { error } = await sb.from(table).insert(potongan);
+      if (error) throw error;
+      tersimpan += potongan.length;
+    }
+  } catch (error) {
+    // sebagian chunk mungkin sudah masuk — refresh tabel agar data yang tersimpan tetap terlihat
+    $('#mb-hasil').textContent = '';
+    alert(galat(error, `Gagal menyimpan batch (${tersimpan}/${rows.length} baris tersimpan)`));
+    if (tersimpan) {
+      if (type === 'masuk') await loadMutasiMasuk();
+      else await loadMutasiKeluar();
+    }
+    return;
+  } finally {
+    btn.disabled = false;
+  }
+
   tutupModalBatch();
-  if (batchType === 'masuk') await loadMutasiMasuk(); else await loadMutasiKeluar();
+  if (type === 'masuk') await loadMutasiMasuk(); else await loadMutasiKeluar();
   alert(rows.length + ' data berhasil disimpan.');
 };
 
 /* ==========================================================
-   RAG CHAT â€” Tanya Jawab Data Mutasi (via Gemini + pgvector)
+   RAG CHAT — Tanya Jawab Data Mutasi (via Gemini + pgvector)
    ========================================================== */
 let ragChatHistory = [];
 
@@ -969,7 +997,7 @@ async function kirimPesanRAG() {
       const srcEl = document.createElement('div');
       srcEl.className = 'mb-3 p-2 rounded bg-ink/5 text-[11px] text-ink/70 border border-ink/10';
       srcEl.innerHTML = '<strong>Sumber:</strong><br>' + data.sources.map((s, i) =>
-        `${i + 1}. ${esc(s.nama_siswa)} (${s._table === 'mutasi_masuk' ? 'Masuk' : 'Keluar'}) â€” ${Math.round(s.similarity * 100)}%`
+        `${i + 1}. ${esc(s.nama_siswa)} (${s._table === 'mutasi_masuk' ? 'Masuk' : 'Keluar'}) — ${Math.round(s.similarity * 100)}%`
       ).join('<br>');
       $('#rag-chat-messages').appendChild(srcEl);
     }

@@ -61,15 +61,7 @@ body[data-side="open"] .app-main { margin-left: var(--side-open); }
   }
   .bn-item[data-active="true"] svg { filter: drop-shadow(0 0 3px rgba(255,255,255,.8)); }
   .bn-item[data-active="true"] .bn-label { text-shadow: 0 1px 1px rgba(0,0,0,.3); }
-  @keyframes bn-gradient-shift {
-    0% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
-    100% { background-position: 0% 50%; }
-  }
-  @keyframes bn-pulse-glow {
-    0%, 100% { box-shadow: 0 4px 12px rgba(31,107,79,.35); }
-    50% { box-shadow: 0 6px 20px rgba(31,107,79,.5), 0 0 0 4px rgba(31,107,79,.2); }
-  }
+  /* @keyframes bn-gradient-shift & bn-pulse-glow didefinisikan sekali di bawah (global) */
   .bn-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Logo pada menu: saat aktif latarnya gradient hijau terang, jadi beri drop shadow
      agar tetap terbaca. Logo dominan terang (Jurnal, Pegawai, Mutasi, Arsip, Pengguna)
@@ -292,6 +284,11 @@ html.dark .as-tabel thead th:not(.bg-red-600) { background-color: #33423C; }
 }
 html.dark .ds-tabel thead th { background-color: #33423C; }
 html.dark .ds-tabel tbody td:nth-child(5) { background-color: #2B3631; }
+/* Baris siswa terpilih (tombol Ubah): kuning muda untuk seluruh baris, termasuk kolom Nama yang sticky */
+.ds-tabel tbody tr.baris-pilih { background-color: #FEF9C3; }
+.ds-tabel tbody tr.baris-pilih td:nth-child(5) { background-color: #FEF9C3; }
+html.dark .ds-tabel tbody tr.baris-pilih { background-color: #4A431F; }
+html.dark .ds-tabel tbody tr.baris-pilih td:nth-child(5) { background-color: #4A431F; }
 
 @media (max-width: 767px) {
   /* Mobile: kolom Nama sticky dibatasi lebarnya agar kolom lain (Ortu dll) tidak tersimpit */
