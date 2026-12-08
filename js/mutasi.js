@@ -53,6 +53,14 @@ const FIELD_KELUAR = [
 let daftarMM = [];
 let daftarMK = [];
 let currentModalItem = null, currentModalType = null;
+/* Integrasi database siswa:
+   - daftarRombel = rombel (tabel kelas) untuk pilihan rombel form Mutasi Masuk
+   - daftarSiswaDB = siswa aktif untuk modal pemilihan Mutasi Keluar
+   - mkLinked = baris siswa terkait form mutasi keluar (dihapus permanen setelah simpan) */
+let daftarRombel = [];
+let daftarSiswaDB = [];
+let mkLinked = null;
+let rombelPromise = null;
 
 /* ========== HELPER ========== */
 const galat = (e, prefix) => prefix + ': ' + (e.message || e);
@@ -65,7 +73,165 @@ const inputKolom = (f, val) => {
   return `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(value)}" ${f.req ? 'required' : ''} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} class="${base}">`;
 };
 
+/* ========== ROMBEL & DATABASE SISWA ========== */
+/* Petunjuk rombel (1a, 4b, ...) → nilai kelas romawi yang dipakai FIELD_* */
+const ROMAWI = { '1': 'I (Satu)', '2': 'II (Dua)', '3': 'III (Tiga)', '4': 'IV (Empat)', '5': 'V (Lima)', '6': 'VI (Enam)' };
+const romawiDariRombel = (nama) => {
+  const m = String(nama || '').trim().match(/^([1-6])\D*/);
+  return m ? ROMAWI[m[1]] : '';
+};
+const namaRombel = (id) => (daftarRombel.find((k) => String(k.id) === String(id)) || {}).nama || '';
+
+/* Muat daftar rombel dari tabel kelas + pasang field "Rombel" dinamis di form Mutasi Masuk
+   (pilihan mengikuti rombel aktif 1a…6b; nilai tersimpan sebagai teks di mutasi_masuk.rombel). */
+async function muatRombel() {
+  if (!rombelPromise) {
+    rombelPromise = (async () => {
+      const { data, error } = await sb.from('kelas').select('id,nama').order('urut').order('nama');
+      if (error) throw error;
+      daftarRombel = data || [];
+      let f = FIELD_MASUK.find((x) => x.k === 'rombel');
+      if (!f) {
+        f = { k: 'rombel', label: 'Rombel', type: 'select', opts: [] };
+        FIELD_MASUK.splice(FIELD_MASUK.findIndex((x) => x.k === 'kelas') + 1, 0, f);
+      }
+      f.opts = daftarRombel.map((k) => String(k.nama));
+    })().catch((e) => { rombelPromise = null; throw e; });
+  }
+  return rombelPromise;
+}
+
+/* Ambil siswa aktif dari database siswa (paginasi 1000 baris, pola sama dengan siswa.js) */
+async function muatSiswaAktif() {
+  const out = [];
+  for (let dari = 0; ; dari += 1000) {
+    const { data, error } = await sb.from('siswa')
+      .select('id,nama,nis,nisn,tempat_lahir,tgl_lahir,jenis_kelamin,kelas_id,nama_ayah,nama_ibu,alamat')
+      .eq('status', 'aktif')
+      .order('nis').order('nama').range(dari, dari + 999);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+
+/* ========== MUTASI MASUK → DATABASE SISWA ========== */
+/* Petunjuk nama bulan pendek → nomor, untuk mengurai tanggal lahir berformat
+   "21 Mei 2018" (bukan BULAN_ID milik absensi.js — jangan bentrok global). */
+const BULAN_PETAK = { jan: 1, feb: 2, mar: 3, apr: 4, mei: 5, jun: 6, jul: 7, agu: 8, agustus: 8, sep: 9, okt: 10, nov: 11, des: 12 };
+/* Pecah field "Tempat, Tanggal Lahir" (teks bebas) menjadi [tempat, tgl ISO].
+   Format dikenal: "Bekasi, 2018-05-21", "Bekasi, 21/05/2018", "Bekasi, 21 Mei 2018".
+   Kalau tanggal tidak bisa diurai, nilai mentah tetap disimpan di tempat lahir agar data tidak hilang. */
+function pisahTTL(nilai) {
+  const t = String(nilai || '').trim();
+  if (!t) return ['', null];
+  const m = t.match(/^(.*?)\s*,\s*(.+)$/);
+  const tempat = m ? m[1].trim() : t;
+  const sisa = m ? m[2].trim() : '';
+  let tgl = null;
+  const d1 = sisa.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const d2 = sisa.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+  const d3 = sisa.match(/^(\d{1,2})\s*([A-Za-z]+)\.?\s*(\d{4})$/);
+  if (d1) tgl = `${d1[1]}-${d1[2].padStart(2, '0')}-${d1[3].padStart(2, '0')}`;
+  else if (d2) tgl = `${d2[3]}-${d2[2].padStart(2, '0')}-${d2[1].padStart(2, '0')}`;
+  else if (d3 && BULAN_PETAK[d3[2].toLowerCase()]) tgl = `${d3[3]}-${String(BULAN_PETAK[d3[2].toLowerCase()]).padStart(2, '0')}-${d3[1].padStart(2, '0')}`;
+  if (tgl) return [tempat, tgl];
+  return [t, null];
+}
+/* Baris insert tabel siswa dari data mutasi masuk — field yang belum ada
+   (NIK, NIS, agama, alamat, ortu, dsb.) dibiarkan kosong untuk diisi menyusul. */
+function siswaRowDariMasuk(m) {
+  const [tempat, tgl] = pisahTTL(m.ttl);
+  const rombel = daftarRombel.find((k) => String(k.nama).trim().toLowerCase() === String(m.rombel || '').trim().toLowerCase());
+  return {
+    nama: m.nama_siswa || null,
+    jenis_kelamin: m.jenis_kelamin || null,
+    nisn: m.nisn || null,
+    tempat_lahir: tempat || null,
+    tgl_lahir: tgl || null,
+    kelas_id: rombel ? rombel.id : null,
+    status: 'aktif',
+  };
+}
+
 /* ========== KOP SURAT HTML (LOGO KABUPATEN BEKASI) ========== */
+/* ========== MODAL PILIH SISWA MUTASI KELUAR (DARI DATABASE SISWA) ========== */
+function bukaModalPilihSiswa() {
+  const o = document.createElement('div');
+  o.id = 'modal-mk-pilih';
+  o.className = 'fixed inset-0 z-[60] bg-black/60 p-3 sm:p-4 flex items-center justify-center overflow-y-auto';
+  o.innerHTML = `
+    <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl flex flex-col overflow-hidden max-h-[90vh]">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-ink/10 bg-kertas/50">
+        <h3 class="font-extrabold text-base text-ink">Pilih Siswa Mutasi Keluar</h3>
+        <button type="button" id="mks-tutup" class="rounded-lg p-1.5 text-ink/60 hover:bg-ink/10 shrink-0" title="Tutup">
+          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-5 space-y-3 chat-scroll">
+        <p class="text-xs text-ink/70">Pencarian berbasis <b>Database Siswa</b>. Nama, TTL, jenis kelamin, NISN, kelas &amp; data orang tua
+          terisi otomatis — tinggal lengkapi No. Surat, Lampiran, Tanggal Surat, dan data sekolah tujuan.</p>
+        <input id="mks-cari" type="search" placeholder="Cari nama / NIS / NISN..." class="w-full rounded-lg border border-ink/20 px-3 py-2 text-sm font-normal">
+        <p id="mks-jumlah" class="text-xs text-ink/60"></p>
+        <div id="mks-list" class="space-y-1"></div>
+        <button type="button" id="mks-manual" class="w-full rounded-lg border border-ink/20 px-3 py-2 text-xs font-semibold hover:bg-kertas">Input Manual (tanpa data dari database)</button>
+      </div>
+    </div>`;
+  document.body.appendChild(o);
+  const tutup = () => o.remove();
+  o.onclick = (e) => { if (e.target === o || e.target.closest('#mks-tutup')) tutup(); };
+  o.querySelector('#mks-manual').onclick = () => { tutup(); mkLinked = null; bukaModalForm(null, 'keluar'); };
+  o.querySelector('#mks-cari').oninput = renderPilihSiswa;
+  renderPilihSiswa();
+  Promise.all([muatRombel().catch(() => {}), muatSiswaAktif()])
+    .then((hasil) => { daftarSiswaDB = hasil[1]; renderPilihSiswa(); })
+    .catch((e) => {
+      const list = document.querySelector('#mks-list');
+      if (list) list.innerHTML = '<p class="text-sm text-red-600">Gagal memuat data siswa: ' + esc(e.message || e) + '</p>';
+    });
+}
+
+function renderPilihSiswa() {
+  const list = document.querySelector('#mks-list'), jum = document.querySelector('#mks-jumlah');
+  if (!list) return;
+  if (!daftarSiswaDB.length) {
+    jum.textContent = '';
+    list.innerHTML = '<p class="text-xs text-ink/50">Memuat data siswa…</p>';
+    return;
+  }
+  const q = ((document.querySelector('#mks-cari') || {}).value || '').trim().toLowerCase();
+  const hasil = daftarSiswaDB.filter((s) => !q || [s.nama, s.nis, s.nisn].some((x) => String(x || '').toLowerCase().includes(q)));
+  jum.textContent = hasil.length + ' dari ' + daftarSiswaDB.length + ' siswa aktif';
+  list.innerHTML = hasil.length
+    ? hasil.map((s) => `<button type="button" data-sid="${s.id}" class="mks-baris w-full text-left rounded-lg border border-ink/10 hover:bg-kertas px-3 py-2 transition">
+        <span class="block text-sm font-bold">${esc(s.nama)}</span>
+        <span class="block text-[11px] text-ink/60">${esc([namaRombel(s.kelas_id), s.nis ? 'NIS ' + s.nis : '', s.nisn ? 'NISN ' + s.nisn : ''].filter(Boolean).join(' • ') || '—')}</span>
+      </button>`).join('')
+    : '<p class="text-xs text-ink/50">Tidak ada siswa yang cocok.</p>';
+  list.querySelectorAll('.mks-baris').forEach((b) => { b.onclick = () => pilihSiswaKeluar(Number(b.dataset.sid)); });
+}
+
+/* Pilih siswa dari database → popup berganti ke form mutasi keluar dengan data terprefill */
+function pilihSiswaKeluar(id) {
+  const s = daftarSiswaDB.find((x) => x.id === id);
+  if (!s) return;
+  const tgl = s.tgl_lahir ? tglID(new Date(s.tgl_lahir + 'T00:00:00')) : '';
+  mkLinked = s;
+  const pre = {
+    nama_siswa: s.nama || '',
+    tempat_tgl_lahir: [s.tempat_lahir, tgl].filter(Boolean).join(', '),
+    jenis_kelamin: s.jenis_kelamin || '',
+    nisn: s.nisn || '',
+    kelas: romawiDariRombel(namaRombel(s.kelas_id)),
+    asal_sekolah: 'SDN SUKAMAHI 03',
+    nama_ayah: s.nama_ayah || '',
+    nama_ibu: s.nama_ibu || '',
+    alamat_ortu: s.alamat || '',
+  };
+  document.querySelector('#modal-mk-pilih')?.remove();
+  bukaModalForm(pre, 'keluar');
+}
+
 function kopSuratHTML() {
   const logoSrc = (typeof LOGO_KOP !== 'undefined' && LOGO_KOP) ? LOGO_KOP : new URL('src/logo-bekasi.png', document.baseURI).href;
   return `
@@ -163,6 +329,7 @@ function renderDonutChart(containerId, dataList, titlePrefix, colors) {
    ========================================================== */
 
 async function loadMutasiMasuk() {
+  muatRombel().catch(() => {}); // pilihan rombel form mutasi masuk + template batch
   const { data, error } = await sb.from(MUTASI_MASUK_TABLE).select('*').order('dibuat', { ascending: false });
   if (error) return alert(galat(error, 'Gagal memuat mutasi masuk'));
   daftarMM = data;
@@ -231,6 +398,7 @@ function renderTableMM() {
    ========================================================== */
 
 async function loadMutasiKeluar() {
+  muatRombel().catch(() => {}); // nama rombel untuk modal pilih siswa mutasi keluar
   const { data, error } = await sb.from(MUTASI_KELUAR_TABLE).select('*').order('dibuat', { ascending: false });
   if (error) return alert(galat(error, 'Gagal memuat mutasi keluar'));
   daftarMK = data;
@@ -342,12 +510,22 @@ function tutupModalDetail() {
    MODAL FORM INPUT / EDIT
    ========================================================== */
 function bukaModalForm(d, type) {
-  currentModalItem = d;
   currentModalType = type;
+  /* Mutasi keluar: baris tanpa "d" = input manual (tanpa siswa terkaitan);
+     baris dengan "d" + mkLinked = prefill dari database siswa (rekaman baru). */
+  if (type === 'keluar' && !d) mkLinked = null;
+  currentModalItem = (d && !mkLinked) ? d : null;
   const isMasuk = type === 'masuk';
   const fields = isMasuk ? FIELD_MASUK : FIELD_KELUAR;
 
-  $('#mf-judul').textContent = (d ? 'Edit ' : 'Tambah ') + (isMasuk ? 'Siswa Mutasi Masuk' : 'Siswa Mutasi Keluar');
+  $('#mf-judul').textContent = ((d && !mkLinked) ? 'Edit ' : 'Tambah ') + (isMasuk ? 'Siswa Mutasi Masuk' : 'Siswa Mutasi Keluar');
+  /* Peringatan siswa yang diprefill dari database — akan dihapus setelah disimpan */
+  const peringatan = mkLinked ? `
+    <div class="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+      Data <b>${esc(mkLinked.nama)}</b> (rombel ${esc(namaRombel(mkLinked.kelas_id)) || '—'}) terprefill dari <b>Database Siswa</b> —
+      tinggal lengkapi No. Surat, Lampiran, Tanggal Surat &amp; data sekolah tujuan.
+      <b>Setelah disimpan, siswa ini dihapus permanen dari Database Siswa (termasuk data absensinya).</b>
+    </div>` : '';
 
   let lastGroup = '';
   const fieldsHtml = fields.map(f => {
@@ -360,6 +538,7 @@ function bukaModalForm(d, type) {
   }).join('');
 
   $('#mf-form').innerHTML = `
+    ${peringatan}
     ${fieldsHtml}
     <div class="sm:col-span-2 flex justify-end gap-2 pt-3 border-t border-ink/10 mt-2">
       <button type="button" id="mf-batal" class="rounded-lg border border-ink/20 px-4 py-2 text-xs font-semibold hover:bg-kertas">Batal</button>
@@ -372,6 +551,7 @@ function bukaModalForm(d, type) {
 function tutupModalForm() {
   $('#modal-mutasi-form').classList.add('hidden');
   currentModalItem = null;
+  mkLinked = null;
 }
 
 /* ==========================================================
@@ -382,7 +562,8 @@ $('#mm-cari').oninput = renderTableMM;
 $('#mm-tambah').onclick = () => bukaModalForm(null, 'masuk');
 
 $('#mk-cari').oninput = renderTableMK;
-$('#mk-tambah').onclick = () => bukaModalForm(null, 'keluar');
+/* Tombol input mutasi keluar: pilih dari database siswa, atau input manual */
+$('#mk-tambah').onclick = () => bukaModalPilihSiswa();
 
 $('#view-mutasi-masuk').onclick = async e => {
   const btn = e.target.closest('[data-aksi]');
@@ -470,6 +651,8 @@ $('#mf-form').addEventListener('submit', async e => {
 
   // Jika nisn kosong pada mutasi masuk, hapus dari payload agar tidak error bila kolom belum di-alter di Supabase
   if (isMasuk && !row.nisn) delete row.nisn;
+  // rombel (kolom baru) sama — dihapus dari payload saat kosong
+  if (isMasuk && !row.rombel) delete row.rombel;
 
   const isEdit = !!currentModalItem;
   const { data, error } = await (isEdit
@@ -479,16 +662,36 @@ $('#mf-form').addEventListener('submit', async e => {
   if (error) {
     if (error.message && error.message.includes('nisn')) {
       alert('Kolom NISN belum ada di tabel mutasi_masuk Supabase. Silakan jalankan query: ALTER TABLE mutasi_masuk ADD COLUMN IF NOT EXISTS nisn text; di Supabase SQL Editor.');
+    } else if (error.message && error.message.includes('rombel')) {
+      alert('Kolom rombel belum ada di tabel mutasi_masuk Supabase. Silakan jalankan query: ALTER TABLE mutasi_masuk ADD COLUMN IF NOT EXISTS rombel text; di Supabase SQL Editor.');
     } else {
       alert(galat(error, 'Gagal menyimpan data'));
     }
     return;
   }
 
+  /* Efek samping ke database siswa:
+     - mutasi masuk BARU: siswa otomatis ditambah ke database siswa (field lain menyusul)
+     - mutasi keluar terkait siswa database: siswa dihapus permanen dari database siswa */
+  let pesan = '';
+  if (isMasuk && !isEdit) {
+    const { error: eSiswa } = await sb.from('siswa').insert(siswaRowDariMasuk(row));
+    pesan = 'Mutasi masuk tersimpan. Data siswa ditambahkan ke Database Siswa (field yang belum ada bisa diisi menyusul).'
+      + (eSiswa ? '\nNamun gagal menambah ke Database Siswa: ' + (eSiswa.code === '23505' ? 'NISN sudah dipakai siswa lain.' : (eSiswa.message || eSiswa)) : '');
+  } else if (mkLinked) {
+    const { error: eSiswa } = await sb.from('siswa').delete().eq('id', mkLinked.id);
+    daftarSiswaDB = daftarSiswaDB.filter((x) => x.id !== mkLinked.id);
+    pesan = 'Mutasi keluar tersimpan. '
+      + (eSiswa
+        ? 'Namun gagal menghapus ' + mkLinked.nama + ' dari Database Siswa: ' + (eSiswa.message || eSiswa)
+        : mkLinked.nama + ' telah dihapus dari Database Siswa (termasuk data absensinya).');
+  }
+
   // Selesai simpan: langsung tutup modal form dan refresh tabel tanpa memunculkan pop-up detail
   tutupModalForm();
   if (isMasuk) await loadMutasiMasuk();
   else await loadMutasiKeluar();
+  if (pesan) alert(pesan);
 });
 
 addEventListener('keydown', e => {
@@ -496,6 +699,7 @@ addEventListener('keydown', e => {
     tutupModalDetail();
     tutupModalForm();
     if (typeof tutupModalBatch === 'function') tutupModalBatch();
+    document.querySelector('#modal-mk-pilih')?.remove();
   }
 });
 
@@ -846,6 +1050,7 @@ const batchTable = () => batchType === 'masuk' ? MUTASI_MASUK_TABLE : MUTASI_KEL
 const UKURAN_CHUNK_BATCH = 200;
 
 async function unduhTemplateBatch(type) {
+  await muatRombel().catch(() => {}); // pastikan opsi kolom rombel sudah termuat
   let X;
   try { X = await muatXlsx(); } catch (e) { return alert(galatXlsx(e)); }
   const fields = type === 'masuk' ? FIELD_MASUK : FIELD_KELUAR;
@@ -875,6 +1080,7 @@ $('#modal-mutasi-batch').onclick = (e) => { if (e.target.id === 'modal-mutasi-ba
 $('#mb-file').onchange = async (e) => {
   let X;
   try { X = await muatXlsx(); } catch (err) { return alert(galatXlsx(err)); }
+  await muatRombel().catch(() => {}); // pastikan kolom rombel ikut pada kunci field (mutasi masuk)
   const file = e.target.files[0];
   if (!file) return;
   const wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
@@ -898,7 +1104,7 @@ $('#mb-simpan').onclick = async () => {
   const type = batchType;
   const table = batchTable();
   const rows = batchRows.map((r) => ({ ...r, diperbarui: new Date().toISOString() }));
-  if (type === 'masuk') rows.forEach((r) => { if (!r.nisn) delete r.nisn; });
+  if (type === 'masuk') rows.forEach((r) => { if (!r.nisn) delete r.nisn; if (!r.rombel) delete r.rombel; });
 
   const btn = $('#mb-simpan');
   btn.disabled = true;
@@ -914,7 +1120,9 @@ $('#mb-simpan').onclick = async () => {
   } catch (error) {
     // sebagian chunk mungkin sudah masuk — refresh tabel agar data yang tersimpan tetap terlihat
     $('#mb-hasil').textContent = '';
-    alert(galat(error, `Gagal menyimpan batch (${tersimpan}/${rows.length} baris tersimpan)`));
+    let pesan = galat(error, `Gagal menyimpan batch (${tersimpan}/${rows.length} baris tersimpan)`);
+    if (error.message && error.message.includes('rombel')) pesan = 'Kolom rombel belum ada di tabel mutasi_masuk Supabase. Silakan jalankan query: ALTER TABLE mutasi_masuk ADD COLUMN IF NOT EXISTS rombel text; di Supabase SQL Editor, lalu ulangi upload.';
+    alert(pesan);
     if (tersimpan) {
       if (type === 'masuk') await loadMutasiMasuk();
       else await loadMutasiKeluar();
@@ -924,9 +1132,29 @@ $('#mb-simpan').onclick = async () => {
     btn.disabled = false;
   }
 
+  /* Mutasi masuk: setiap baris yang valid juga ditambahkan ke database siswa
+     (nama, TTL, jenis kelamin, NISN, rombel — field lain menyusul lewat Database Siswa). */
+  let pesan = rows.length + ' data berhasil disimpan.';
+  if (type === 'masuk') {
+    await muatRombel().catch(() => {});
+    const calon = rows.filter((r) => r.nama_siswa).map((r) => siswaRowDariMasuk(r));
+    let tersimpanS = 0;
+    let galatS = null;
+    for (let i = 0; i < calon.length; i += 100) {
+      const potongan = calon.slice(i, i + 100);
+      const { error } = await sb.from('siswa').insert(potongan);
+      if (error) { galatS = error; break; }
+      tersimpanS += potongan.length;
+    }
+    if (calon.length) {
+      pesan += '\n\nDatabase Siswa: ' + tersimpanS + ' dari ' + calon.length + ' siswa ditambahkan'
+        + (galatS ? ' (gagal: ' + (galatS.code === '23505' ? 'NISN sudah dipakai siswa lain' : (galatS.message || galatS)) + ')' : ' — field yang belum ada bisa diisi menyusul.');
+    }
+  }
+
   tutupModalBatch();
   if (type === 'masuk') await loadMutasiMasuk(); else await loadMutasiKeluar();
-  alert(rows.length + ' data berhasil disimpan.');
+  alert(pesan);
 };
 
 /* ==========================================================

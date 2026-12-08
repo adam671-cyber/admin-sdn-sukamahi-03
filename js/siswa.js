@@ -1,6 +1,6 @@
 /* Database Siswa (admin): data siswa, kelas & wali kelas, kenaikan kelas, upload batch Excel.
    Akses ditegakkan RLS (migrasi 014); pengecekan adalah di sini hanya pelengkap UI. */
-let sKelas = [], sSiswa = [], sGuru = [], sSetelan = {};
+let sKelas = [], sSiswa = [], sGuru = [], sSetelan = {}, sMutasiMasuk = [];
 let sTab = 'data', sCari = '', sFilter = '', sPilihId = null;
 
 /* Satu daftar kolom dipakai template batch DAN hasil "Unduh Data Excel"
@@ -47,17 +47,21 @@ async function muatSiswa() {
   if (!adalahAdmin()) { location.hash = '#absensi-siswa'; return; }
   root.innerHTML = '<p class="text-sm text-ink/60 p-2">Memuat…</p>';
   try {
-    const [k, s, g, st] = await Promise.all([
+    const [k, s, g, st, mm] = await Promise.all([
       sb.from('kelas').select('*').order('urut').order('nama'),
       sAmbilSemua('siswa', 'nis, nama'),
       sb.from('guru').select('id,nama').order('nama'),
       sb.from('setelan').select('kunci,nilai'),
+      // nama_siswa & nisn dipakai membandingkan siswa dengan mutasi masuk (pengingat kelengkapan data)
+      sb.from('mutasi_masuk').select('nama_siswa,nisn'),
     ]);
     if (k.error) throw k.error;
     if (g.error) throw g.error;
     if (st.error) throw st.error;
     sKelas = k.data || []; sSiswa = s || []; sGuru = g.data || [];
     sSetelan = Object.fromEntries((st.data || []).map((x) => [x.kunci, x.nilai]));
+    // kegagalan tabel mutasi_masuk tidak menghalangi muat data siswa — pengingatnya saja yang tak tampil
+    sMutasiMasuk = mm.error ? [] : (mm.data || []);
     // siswa terpilih mungkin sudah dihapus / tidak lagi ada — lepaskan pilihan agar tombol Ubah tidak menunjuk data lama
     if (sPilihId && !sSiswa.some((x) => String(x.id) === String(sPilihId))) sPilihId = null;
   } catch (e) {
@@ -133,8 +137,36 @@ function sRenderData() {
         <tbody id="ds-body"></tbody>
       </table>
     </div>
-    <p id="ds-info" class="mt-2 text-xs text-ink/60"></p>`;
+    <p id="ds-info" class="mt-2 text-xs text-ink/60"></p>
+    <div id="ds-ingat" class="mt-2"></div>`;
   sIsiTabel();
+  sIsiIngat();
+}
+
+/* ---------- Pengingat: siswa mutasi masuk yang data di database belum lengkap ----------
+   Cocokan terhadap tabel mutasi_masuk (via NISN atau nama); "belum lengkap" = ada field
+   di bawah ini yang masih kosong. Tampil di bawah container Data Siswa. */
+const S_FIELD_KURANG = [
+  ['nama_ayah', 'Nama Ayah'], ['nama_ibu', 'Nama Ibu'], ['alamat', 'Alamat'],
+  ['nik', 'NIK'], ['nis', 'NIS'], ['agama', 'Agama'], ['no_hp_ortu', 'No HP Ortu'],
+];
+function sIsiIngat() {
+  const el = $('#ds-ingat');
+  if (!el) return;
+  if (!sMutasiMasuk.length) { el.innerHTML = ''; return; }
+  const nisnMutasi = new Set(sMutasiMasuk.map((m) => sNorm(m.nisn)).filter(Boolean));
+  const namaMutasi = new Set(sMutasiMasuk.map((m) => sNorm(m.nama_siswa)).filter(Boolean));
+  const daftar = sSiswa.filter((s) =>
+    (s.nisn && nisnMutasi.has(sNorm(s.nisn))) || namaMutasi.has(sNorm(s.nama))
+  ).filter((s) => S_FIELD_KURANG.some(([k]) => !String(s[k] ?? '').trim()));
+  if (!daftar.length) {
+    el.innerHTML = '<p class="text-xs font-semibold text-hijau">✓ Data siswa mutasi masuk sudah lengkap di Database Siswa.</p>';
+    return;
+  }
+  el.innerHTML = `<div class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
+    <p class="font-bold mb-1">⚠ Pengingat Mutasi Masuk — ${daftar.length} siswa belum lengkap datanya di Database Siswa</p>
+    <ul class="space-y-0.5">${daftar.map((s) => `<li><b>${esc(s.nama)}</b> — belum diisi: ${S_FIELD_KURANG.filter(([k]) => !String(s[k] ?? '').trim()).map(([, l]) => l).join(', ')}</li>`).join('')}</ul>
+  </div>`;
 }
 
 function sIsiTabel() {
