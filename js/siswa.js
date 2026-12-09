@@ -174,10 +174,10 @@ function sIsiTabel() {
   const cocok = (s) => (!sFilter || String(s.kelas_id) === sFilter)
     && (!q || [s.nama, s.nis, s.nisn].some((x) => String(x || '').toLowerCase().includes(q)));
   const daftar = sSiswa.filter(cocok);
-  const barisSiswa = (s, i, namaRombel) => {
+  const barisSiswa = (s, no, namaRombel) => {
     const terpilih = String(s.id) === String(sPilihId);
     return `<tr data-sid="${s.id}" class="border-t border-ink/10 cursor-pointer ${terpilih ? 'baris-pilih' : 'hover:bg-kertas/60'}">
-        <td class="px-2 py-1.5">${i + 1}</td><td class="px-2">${esc(namaRombel)}</td>
+        <td class="px-2 py-1.5">${no}</td><td class="px-2">${esc(namaRombel)}</td>
         <td class="px-2">${esc(s.nis || '')}</td><td class="px-2">${esc(s.nisn || '')}</td>
         <td class="px-2 font-semibold">${esc(s.nama)}</td>
         <td class="px-2">${s.jenis_kelamin === 'Laki-laki' ? 'L' : s.jenis_kelamin === 'Perempuan' ? 'P' : ''}</td>
