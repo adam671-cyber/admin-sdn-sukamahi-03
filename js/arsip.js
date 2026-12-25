@@ -92,5 +92,3 @@ $('#a-list').onclick = (e) => {
   const b = e.target.closest('[data-aksi]');
   if (b) aksiArsip(b.dataset.aksi, b.dataset.id);
 };
-addEventListener('hashchange', () => { if (location.hash === '#arsip') muatArsip(); });
-sb.auth.getSession().then(({ data }) => { if (data.session && location.hash === '#arsip') muatArsip(); });

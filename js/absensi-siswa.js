@@ -33,7 +33,12 @@ const asCmpNis = (a, b) => {
   return an < bn ? -1 : an > bn ? 1 : 0;
 };
 const asSiswaAktif = () => asSiswa.filter((s) => String(s.kelas_id) === String(asRombel) && s.status === 'aktif').sort(asCmpNis);
-const asMsgGalat = (e, prefix) => (prefix || 'Gagal memuat absensi siswa') + ': ' + ((e && e.code === '42P01') ? 'tabel belum ada — jalankan migrasi 014' : (e.message || e));
+const asMsgGalat = (e, prefix) => {
+  const p = prefix || 'Gagal memuat absensi siswa';
+  console.error(p + ':', e);
+  if (e && e.code === '42P01') return p + ': tabel belum ada - jalankan migrasi 014.';
+  return p + '. Coba lagi atau hubungi admin.';
+};
 
 /* Cutoff: batas tanggal sel yang masih boleh diisi — bulan lampau = seluruh bulan;
    bulan berjalan = s.d. hari ini; bulan depan = 0. Tidak dipakai untuk statistik:

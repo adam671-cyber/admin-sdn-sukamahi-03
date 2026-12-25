@@ -10,13 +10,36 @@ const PILIHAN_KELAS = [
   'V (Lima)',
   'VI (Enam)'
 ];
+let identitasMutasiCache = null;
+
+async function muatIdentitasMutasi(paksa = false) {
+  if (identitasMutasiCache && !paksa) return identitasMutasiCache;
+  try {
+    const { data, error } = await sb
+      .from('identitas_sekolah')
+      .select('kepsek_nama,kepsek_nip,kop_surat_path')
+      .eq('id', 1)
+      .maybeSingle();
+    if (error) throw error;
+    identitasMutasiCache = data || null;
+  } catch (e) {
+    identitasMutasiCache = null;
+  }
+  return identitasMutasiCache;
+}
+
+function namaKepsekMutasi() {
+  return identitasMutasiCache ? (identitasMutasiCache.kepsek_nama || '') : '';
+}
+
+function nipKepsekMutasi() {
+  return identitasMutasiCache ? (identitasMutasiCache.kepsek_nip || '') : '';
+}
 
 /* ========== FIELD DEFINITIONS ========== */
 const FIELD_MASUK = [
   { k: 'no_surat', label: 'No. Surat', placeholder: '400.7.22.1/___/SDN.SKM.03/___/___' },
   { k: 'tanggal_surat', label: 'Tanggal Surat', type: 'date' },
-  { k: 'nama_kepsek', label: 'Nama Kepala Sekolah', def: 'KASWIN KARTAWIJAYA, M.Pd' },
-  { k: 'nip_kepsek', label: 'NIP Kepala Sekolah', def: '19720506 199903 1 007' },
   { k: 'pangkat_gol', label: 'Pangkat / Golongan', def: 'Pembina Utama Muda / IVc' },
   { k: 'jabatan_kepsek', label: 'Jabatan', def: 'Kepala Sekolah' },
   { k: 'unit_kerja', label: 'Unit Kerja', def: 'SDN Sukamahi 03, Kec. Cikarang Pusat' },
@@ -63,7 +86,10 @@ let mkLinked = null;
 let rombelPromise = null;
 
 /* ========== HELPER ========== */
-const galat = (e, prefix) => prefix + ': ' + (e.message || e);
+const galat = (e, prefix) => {
+  console.error(prefix + ':', e);
+  return prefix + '. Coba lagi atau hubungi admin.';
+};
 const v = (d, k) => (d && d[k]) ?? '';
 const inputKolom = (f, val) => {
   const base = 'mt-1 w-full rounded-lg border border-ink/20 px-3 py-2 text-sm font-normal';
@@ -76,6 +102,37 @@ const inputKolom = (f, val) => {
 /* ========== ROMBEL & DATABASE SISWA ========== */
 /* Petunjuk rombel (1a, 4b, ...) → nilai kelas romawi yang dipakai FIELD_* */
 const ROMAWI = { '1': 'I (Satu)', '2': 'II (Dua)', '3': 'III (Tiga)', '4': 'IV (Empat)', '5': 'V (Lima)', '6': 'VI (Enam)' };
+window.kopSuratMutasiUrl = window.kopSuratMutasiUrl || '';
+let kopSuratMutasiKedaluwarsa = 0;
+
+async function muatIdentitasKop(paksa = false) {
+  if (window.kopSuratMutasiUrl && !paksa && Date.now() < kopSuratMutasiKedaluwarsa - 60000) return window.kopSuratMutasiUrl;
+  try {
+    const { data, error } = await sb
+      .from('identitas_sekolah')
+      .select('kop_surat_path')
+      .eq('id', 1)
+      .maybeSingle();
+    if (error) throw error;
+    if (data && data.kop_surat_path) {
+      // Bucket kop-surat privat: pakai signed URL, bukan getPublicUrl.
+      const { data: signed, error: signErr } = await sb.storage
+        .from('kop-surat')
+        .createSignedUrl(data.kop_surat_path, 3600);
+      if (signErr) throw signErr;
+      window.kopSuratMutasiUrl = (signed && signed.signedUrl) || '';
+      kopSuratMutasiKedaluwarsa = window.kopSuratMutasiUrl ? Date.now() + 3600 * 1000 : 0;
+    } else {
+      window.kopSuratMutasiUrl = '';
+      kopSuratMutasiKedaluwarsa = 0;
+    }
+  } catch (e) {
+    console.error('Gagal memuat kop surat mutasi:', e);
+    window.kopSuratMutasiUrl = '';
+    kopSuratMutasiKedaluwarsa = 0;
+  }
+  return window.kopSuratMutasiUrl;
+}
 const romawiDariRombel = (nama) => {
   const m = String(nama || '').trim().match(/^([1-6])\D*/);
   return m ? ROMAWI[m[1]] : '';
@@ -187,7 +244,8 @@ function bukaModalPilihSiswa() {
     .then((hasil) => { daftarSiswaDB = hasil[1]; renderPilihSiswa(); })
     .catch((e) => {
       const list = document.querySelector('#mks-list');
-      if (list) list.innerHTML = '<p class="text-sm text-red-600">Gagal memuat data siswa: ' + esc(e.message || e) + '</p>';
+      if (list) list.innerHTML = '<p class="text-sm text-red-600">Gagal memuat data siswa. Coba lagi atau hubungi admin.</p>';
+      console.error('Gagal memuat data siswa untuk mutasi:', e);
     });
 }
 
@@ -233,27 +291,18 @@ function pilihSiswaKeluar(id) {
 }
 
 function kopSuratHTML() {
-  const logoSrc = (typeof LOGO_KOP !== 'undefined' && LOGO_KOP) ? LOGO_KOP : new URL('src/logo-bekasi.png', document.baseURI).href;
-  return `
-    <table style="width:100%;padding-bottom:6px;border-collapse:collapse;font-family:Tahoma, sans-serif;">
-      <tr>
-        <td style="width:80px;vertical-align:middle;text-align:center;padding-right:10px;">
-          <img src="${logoSrc}" width="75" height="90" style="width:75px;height:auto;max-width:75px;display:block;margin:0 auto;" alt="Logo Kabupaten Bekasi">
-        </td>
-        <td style="text-align:center;vertical-align:middle;padding-right:80px;font-family:Tahoma, sans-serif;">
-          <p style="font-size:14pt;font-weight:bold;margin:0;line-height:1.2;letter-spacing:0.5px;">PEMERINTAH KABUPATEN BEKASI</p>
-          <p style="font-size:14pt;font-weight:bold;margin:0;line-height:1.2;letter-spacing:0.5px;">DINAS PENDIDIKAN</p>
-          <p style="font-size:20pt;font-weight:bold;margin:2px 0;line-height:1.2;letter-spacing:1px;">SDN SUKAMAHI 03</p>
-          <p style="font-size:11pt;font-weight:bold;margin:0;line-height:1.2;">KECAMATAN CIKARANG PUSAT</p>
-          <p style="font-size:9pt;margin:2px 0 0 0;line-height:1.2;">Jl. Sukamahi Kp. Cimahi Rt. 007 Rw. 004 Ds. Sukamahi</p>
-          <p style="font-size:9pt;margin:0;line-height:1.2;">Kec. Cikarang Pusat Kab. Bekasi &ndash; 17530 Email: <span style="color:#0044cc;text-decoration:underline;">sdnsukamahi03@gmail.com</span></p>
-        </td>
-      </tr>
-    </table>
-    <div style="height:6px;border-bottom:3px double #000;margin:6px 0 10px 0;"></div>
-    <!--[if gte mso 9]>
-    <p style="border-bottom:3px double #000;margin:2px 0 8px 0;">&nbsp;</p>
-    <![endif]-->`;
+  if (window.kopSuratMutasiUrl) {
+    return `
+      <table style="width:100%;padding-bottom:0;border-collapse:collapse;font-family:Tahoma,sans-serif;">
+        <tr>
+          <td style="text-align:center;vertical-align:middle;">
+            <img src="${esc(window.kopSuratMutasiUrl)}" alt="Kop surat sekolah"
+              style="width:100%;max-width:175mm;height:auto;display:block;margin:0 auto;">
+          </td>
+        </tr>
+      </table>`;
+  }
+  return '';
 }
 
 /* Nomor surat: bila ada garis miring ganda (nomor manual belum diisi),
@@ -329,6 +378,8 @@ function renderDonutChart(containerId, dataList, titlePrefix, colors) {
    ========================================================== */
 
 async function loadMutasiMasuk() {
+  await muatIdentitasMutasi().catch(() => {});
+  await muatIdentitasKop().catch(() => {});
   muatRombel().catch(() => {}); // pilihan rombel form mutasi masuk + template batch
   const { data, error } = await sb.from(MUTASI_MASUK_TABLE).select('*').order('dibuat', { ascending: false });
   if (error) return alert(galat(error, 'Gagal memuat mutasi masuk'));
@@ -398,6 +449,8 @@ function renderTableMM() {
    ========================================================== */
 
 async function loadMutasiKeluar() {
+  await muatIdentitasMutasi().catch(() => {});
+  await muatIdentitasKop().catch(() => {});
   muatRombel().catch(() => {}); // nama rombel untuk modal pilih siswa mutasi keluar
   const { data, error } = await sb.from(MUTASI_KELUAR_TABLE).select('*').order('dibuat', { ascending: false });
   if (error) return alert(galat(error, 'Gagal memuat mutasi keluar'));
@@ -676,14 +729,16 @@ $('#mf-form').addEventListener('submit', async e => {
   let pesan = '';
   if (isMasuk && !isEdit) {
     const { error: eSiswa } = await sb.from('siswa').insert(siswaRowDariMasuk(row));
+    if (eSiswa) console.error('Gagal menambah siswa ke Database Siswa:', eSiswa);
     pesan = 'Mutasi masuk tersimpan. Data siswa ditambahkan ke Database Siswa (field yang belum ada bisa diisi menyusul).'
-      + (eSiswa ? '\nNamun gagal menambah ke Database Siswa: ' + (eSiswa.code === '23505' ? 'NISN sudah dipakai siswa lain.' : (eSiswa.message || eSiswa)) : '');
+      + (eSiswa ? '\nNamun gagal menambah ke Database Siswa: ' + (eSiswa.code === '23505' ? 'NISN sudah dipakai siswa lain.' : 'coba tambahkan manual lewat menu Database Siswa.') : '');
   } else if (mkLinked) {
     const { error: eSiswa } = await sb.from('siswa').delete().eq('id', mkLinked.id);
     daftarSiswaDB = daftarSiswaDB.filter((x) => x.id !== mkLinked.id);
+    if (eSiswa) console.error('Gagal menghapus siswa dari Database Siswa:', eSiswa);
     pesan = 'Mutasi keluar tersimpan. '
       + (eSiswa
-        ? 'Namun gagal menghapus ' + mkLinked.nama + ' dari Database Siswa: ' + (eSiswa.message || eSiswa)
+        ? 'Namun gagal menghapus ' + mkLinked.nama + ' dari Database Siswa. Hapus manual lewat menu Database Siswa.'
         : mkLinked.nama + ' telah dihapus dari Database Siswa (termasuk data absensinya).');
   }
 
@@ -709,6 +764,8 @@ addEventListener('hashchange', () => {
 });
 sb.auth.getSession().then(({ data }) => {
   if (data.session) {
+    muatIdentitasMutasi().catch(() => {});
+    muatIdentitasKop().catch(() => {});
     if (location.hash === '#mutasi-masuk') loadMutasiMasuk();
     else if (location.hash === '#mutasi-keluar') loadMutasiKeluar();
   }
@@ -739,6 +796,24 @@ function bangunCetakDiv(html) {
 }
 
 async function buatPdfMutasi(html, namaFile) {
+  const kopEsc = window.kopSuratMutasiUrl ? esc(window.kopSuratMutasiUrl) : '';
+  if (kopEsc && html.includes(kopEsc)) {
+    try {
+      const response = await fetch(window.kopSuratMutasiUrl);
+      if (response.ok) {
+        const blob = await response.blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        html = html.split(kopEsc).join(dataUrl);
+      }
+    } catch (e) {
+      console.warn('Gambar kop surat tidak dapat disematkan ke PDF:', e);
+    }
+  }
   const div = bangunCetakDiv(html);
   try {
     // tunggu semua gambar (logo) benar-benar termuat sebelum digambar
@@ -768,7 +843,7 @@ async function buatPdfMutasi(html, namaFile) {
     pdf.save(namaFile);
   } catch (err) {
     console.error('Gagal membuat PDF:', err);
-    alert('Gagal membuat PDF: ' + (err && err.message ? err.message : err));
+    alert('Gagal membuat PDF. Coba lagi atau hubungi admin.');
   } finally {
     div.remove();
   }
@@ -853,8 +928,8 @@ function htmlSuratMasuk(d) {
 
     <p>Yang bertanda tangan di bawah ini :</p>
     <table>
-      <tr><td style="width:25px;"></td><td style="width:140px;">Nama</td><td style="width:10px;">:</td><td class="bold">${esc(d.nama_kepsek || 'KASWIN KARTAWIJAYA, M.Pd')}</td></tr>
-      <tr><td></td><td>NIP</td><td>:</td><td>${esc(d.nip_kepsek || '19720506 199903 1 007')}</td></tr>
+      <tr><td style="width:25px;"></td><td style="width:140px;">Nama</td><td style="width:10px;">:</td><td class="bold">${esc(namaKepsekMutasi())}</td></tr>
+      <tr><td></td><td>NIP</td><td>:</td><td>${esc(nipKepsekMutasi())}</td></tr>
       <tr><td></td><td>Pangkat/Gol</td><td>:</td><td>${esc(d.pangkat_gol || 'Pembina Utama Muda / IVc')}</td></tr>
       <tr><td></td><td>Jabatan</td><td>:</td><td>${esc(d.jabatan_kepsek || 'Kepala Sekolah')}</td></tr>
       <tr><td></td><td>Unit Kerja</td><td>:</td><td class="justify">${esc(d.unit_kerja || 'SDN Sukamahi 03, Kec. Cikarang Pusat')}</td></tr>
@@ -887,8 +962,8 @@ function htmlSuratMasuk(d) {
       <tr><td style="width:55%;"></td><td>Cikarang Pusat, ${esc(tanggalStr)}</td></tr>
       <tr><td></td><td>Kepala SDN Sukamahi 03,</td></tr>
       <tr><td></td><td><br/><br/><br/><br/><br/></td></tr>
-      <tr><td></td><td class="bold underline">${esc(d.nama_kepsek || 'KASWIN KARTAWIJAYA, M.Pd')}</td></tr>
-      <tr><td></td><td>NIP. ${esc(d.nip_kepsek || '19720506 199903 1 007')}</td></tr>
+      <tr><td></td><td class="bold underline">${esc(namaKepsekMutasi())}</td></tr>
+      <tr><td></td><td>NIP. ${esc(nipKepsekMutasi())}</td></tr>
     </table>`;
 }
 
@@ -957,8 +1032,8 @@ function htmlSuratKeluar(d) {
     <table style="width:100%;margin-top:6px;">
       <tr><td style="width:55%;"></td><td>Kepala SDN Sukamahi 03,</td></tr>
       <tr><td></td><td><br/><br/><br/><br/><br/></td></tr>
-      <tr><td></td><td class="bold underline">${esc(d.nama_kepsek || 'KASWIN KARTAWIJAYA, M.Pd')}</td></tr>
-      <tr><td></td><td>NIP. ${esc(d.nip_kepsek || '19720506 199903 1 007')}</td></tr>
+      <tr><td></td><td class="bold underline">${esc(namaKepsekMutasi())}</td></tr>
+      <tr><td></td><td>NIP. ${esc(nipKepsekMutasi())}</td></tr>
     </table>
 
     <hr style="border:0;border-top:1px solid #000;margin:10px 0 8px 0;"/>
@@ -1147,8 +1222,9 @@ $('#mb-simpan').onclick = async () => {
       tersimpanS += potongan.length;
     }
     if (calon.length) {
+      if (galatS) console.error('Gagal menambah siswa hasil import mutasi:', galatS);
       pesan += '\n\nDatabase Siswa: ' + tersimpanS + ' dari ' + calon.length + ' siswa ditambahkan'
-        + (galatS ? ' (gagal: ' + (galatS.code === '23505' ? 'NISN sudah dipakai siswa lain' : (galatS.message || galatS)) + ')' : ' — field yang belum ada bisa diisi menyusul.');
+        + (galatS ? ' (gagal: ' + (galatS.code === '23505' ? 'NISN sudah dipakai siswa lain.' : 'coba tambahkan manual lewat menu Database Siswa.') + ')' : ' - field yang belum ada bisa diisi menyusul.');
     }
   }
 
@@ -1231,7 +1307,8 @@ async function kirimPesanRAG() {
     }
   } catch (e) {
     loadingEl.remove();
-    tambahPesanRAG('assistant', 'Maaf, terjadi kesalahan: ' + e.message);
+    console.error('Chat RAG gagal:', e);
+    tambahPesanRAG('assistant', 'Maaf, terjadi kesalahan. Coba lagi nanti.');
   } finally {
     input.disabled = false;
     $('#rag-kirim').disabled = false;
@@ -1260,7 +1337,8 @@ async function generateEmbeddingsRAG(type) {
     if (data.error) throw new Error(data.error);
     alert(`Berhasil generate embedding untuk ${data.embedded} data mutasi ${type}.`);
   } catch (e) {
-    alert('Gagal: ' + e.message);
+    console.error('Gagal generate embedding RAG:', e);
+    alert('Gagal membuat embedding. Coba lagi atau hubungi admin.');
   } finally {
     btn.textContent = original;
     btn.disabled = false;

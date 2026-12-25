@@ -51,8 +51,8 @@ async function muatAbsensi() {
     sb.from('absensi').select('*').gte('tanggal', bln + '-01').lte('tanggal', tglKey(bln, hariDiBulan(bln))),
     liburBulan(bln),
   ]);
-  if (e1) return alert('Gagal memuat guru: ' + e1.message);
-  if (e2) return alert('Gagal memuat absensi: ' + e2.message);
+  if (e1) { console.error('Gagal memuat guru:', e1); return alert('Gagal memuat guru. Coba lagi atau hubungi admin.'); }
+  if (e2) { console.error('Gagal memuat absensi:', e2); return alert('Gagal memuat absensi. Coba lagi atau hubungi admin.'); }
   absensiGuru = g || [];
   try {
     absensiGuru.sort(bandingGuru);
@@ -154,7 +154,10 @@ $('#m-simpan').onclick = async () => {
   // Simpan ke database (admin). Bila tabel belum ada, jatuh ke localStorage.
   const { error } = await sb.from('absensi_libur').upsert({ tanggal, keterangan: ket }, { onConflict: 'tanggal' });
   if (error) {
-    if (!tabelBelumAda(error)) return alert('Gagal menyimpan tanggal merah: ' + error.message);
+    if (!tabelBelumAda(error)) {
+      console.error('Gagal menyimpan tanggal merah:', error);
+      return alert('Gagal menyimpan tanggal merah. Coba lagi atau hubungi admin.');
+    }
     const semua = merahManual();
     semua[tanggal] = ket;
     simpanManual(semua);
@@ -168,7 +171,10 @@ $('#m-daftar').onclick = async (e) => {
   if (!confirm('Hapus tanggal merah ' + k + '?')) return;
   const { error } = await sb.from('absensi_libur').delete().eq('tanggal', k);
   if (error) {
-    if (!tabelBelumAda(error)) return alert('Gagal menghapus tanggal merah: ' + error.message);
+    if (!tabelBelumAda(error)) {
+      console.error('Gagal menghapus tanggal merah:', error);
+      return alert('Gagal menghapus tanggal merah. Coba lagi atau hubungi admin.');
+    }
     const semua = merahManual();
     delete semua[k];
     simpanManual(semua);
@@ -265,5 +271,3 @@ $('#a-cetak').onclick = () => {
   doc.autoPrint();
   if (!window.open(doc.output('bloburl'), '_blank')) alert('Pop-up diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi.');
 };
-
-addEventListener('hashchange', () => { if (location.hash === '#absensi') muatAbsensi(); });

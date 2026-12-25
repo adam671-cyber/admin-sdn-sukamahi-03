@@ -5,8 +5,19 @@ let sTab = 'data', sCari = '', sFilter = '', sPilihId = null;
 
 /* Satu daftar kolom dipakai template batch DAN hasil "Unduh Data Excel"
    agar file unduhan bisa langsung diunggah balik lewat Upload Batch. */
-const S_KOLOM_BATCH = ['No', 'Nama Siswa', 'L/P', 'NIS', 'NISN', 'Tempat Lahir', 'Tanggal Lahir', 'NIK', 'Agama', 'Alamat', 'No Hp. Orang Tua', 'Nama Ayah', 'Nama Ibu', 'Rombel/Kelas', 'Status'];
+const S_KOLOM_BATCH = ['No', 'Nama Siswa', 'L/P', 'NIS', 'NISN', 'Tempat Lahir', 'Tanggal Lahir', 'NIK', 'Agama', 'Alamat', 'No Hp. Orang Tua', 'Nama Ayah', 'Nama Ibu', 'Pekerjaan Orang Tua', 'Rombel/Kelas', 'Status'];
 const S_AGAMA = ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu'];
+const S_PEKERJAAN = ['PNS', 'Buruh', 'Pegawai Swasta', 'Wiraswasta', 'Lain-lain'];
+/* Samakan penulisan bebas (hasil import lama) ke lima pilihan resmi F1. */
+function sNormPekerjaan(v) {
+  const t = String(v ?? '').trim().toLowerCase();
+  if (!t) return null;
+  if (['pns', 'asn', 'pppk', 'pemerintah', 'pegawai negeri'].includes(t)) return 'PNS';
+  if (['buruh', 'buruh pabrik', 'buruh tani', 'buruh harian'].includes(t)) return 'Buruh';
+  if (['pegawai swasta', 'swasta', 'karyawan swasta', 'karyawan', 'pegawai'].includes(t)) return 'Pegawai Swasta';
+  if (['wiraswasta', 'wirausaha', 'pedagang', 'pengusaha', 'dagang'].includes(t)) return 'Wiraswasta';
+  return 'Lain-lain';
+}
 const S_BTN = 'rounded-lg bg-hijau text-white text-xs font-semibold px-3 py-1.5 hover:bg-ink';
 const S_BTN_O = 'rounded-lg border border-hijau text-hijau text-xs font-semibold px-3 py-1.5 hover:bg-hijau hover:text-white';
 /* Tombol tab berwarna mengikuti contoh: Kelas & Wali Kelas = biru, Kenaikan Kelas = hijau muda */
@@ -16,7 +27,11 @@ const S_TAB_NAIK = 'rounded-lg bg-[#8BC34A] text-white text-xs font-semibold px-
 const S_TAB_NAIK_ON = 'rounded-lg bg-[#71A93B] text-white text-xs font-semibold px-3 py-1.5 shadow-sm';
 const S_BTN_UNG = 'rounded-lg bg-[#8A6A8A] text-white text-xs font-semibold px-3 py-1.5 hover:bg-[#725572]';
 const S_INP = 'rounded-lg border border-ink/20 px-3 py-1.5 text-sm';
-const sGalat = (e, p) => p + ': ' + (e && e.code === '23505' ? 'NISN sudah dipakai siswa lain.' : (e.message || e));
+const sGalat = (e, p) => {
+  console.error(p + ':', e);
+  if (e && e.code === '23505') return p + ': NISN sudah dipakai siswa lain.';
+  return p + '. Coba lagi atau hubungi admin.';
+};
 const sNorm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
 /* Urutan data siswa berdasarkan NIS (NIPD), bukan abjad nama — mengikuti asCmpNis di absensi-siswa.js:
    NIS numerik bila keduanya angka; tanpa NIS selalu di bawah, lalu diurutkan abjad. */
@@ -71,7 +86,7 @@ async function muatSiswa() {
   sRender();
 }
 
-const sNamaKelas = (id) => (sKelas.find((k) => k.id === id) || {}).nama || '-';
+const sNamaKelas = (id) => (sKelas.find((k) => String(k.id) === String(id)) || {}).nama || '-';
 const sTglID = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 /* Gaya tombol tab: 'kelas' biru muda, 'naik' hijau muda, sisanya hijau standar */
 const sGayaTab = (k) => {
@@ -126,13 +141,14 @@ function sRenderData() {
         </div>
       </div>
       <button data-saksi="ubah" class="${S_BTN_UNG} w-full sm:w-auto">Ubah</button>
+      <button data-saksi="peruntukan" class="${S_BTN_O} w-full sm:w-auto">Peruntukan</button>
       <input id="ds-cari" type="search" value="${esc(sCari)}" placeholder="Cari nama / NIS / NISN" class="${S_INP} col-span-2 sm:col-span-1 w-full sm:w-auto sm:min-w-[14rem] sm:ml-auto">
       <select id="ds-filter" class="${S_INP} col-span-2 sm:col-span-1 w-full sm:w-auto">${opsiKelas}</select>
     </div>
     <div class="ds-tabel rounded-lg border border-ink/10">
       <table class="text-left text-xs whitespace-nowrap w-full">
         <thead class="bg-gray-200/80 font-bold"><tr>
-          ${['No', 'Rombel', 'NIS', 'NISN', 'Nama', 'L/P', 'Tempat/Tgl Lahir', 'NIK', 'Agama', 'Alamat', 'No HP Ortu', 'Orang Tua', 'Status'].map((h) => `<th class="px-2 py-2">${h}</th>`).join('')}
+          ${['No', 'Rombel', 'NIS', 'NISN', 'Nama', 'L/P', 'Tempat/Tgl Lahir', 'NIK', 'Agama', 'Alamat', 'No HP Ortu', 'Orang Tua', 'Pekerjaan Ortu', 'Status'].map((h) => `<th class="px-2 py-2">${h}</th>`).join('')}
         </tr></thead>
         <tbody id="ds-body"></tbody>
       </table>
@@ -149,6 +165,7 @@ function sRenderData() {
 const S_FIELD_KURANG = [
   ['nama_ayah', 'Nama Ayah'], ['nama_ibu', 'Nama Ibu'], ['alamat', 'Alamat'],
   ['nik', 'NIK'], ['nis', 'NIS'], ['agama', 'Agama'], ['no_hp_ortu', 'No HP Ortu'],
+  ['pekerjaan_ortu', 'Pekerjaan Orang Tua'],
 ];
 function sIsiIngat() {
   const el = $('#ds-ingat');
@@ -186,6 +203,7 @@ function sIsiTabel() {
         <td class="px-2 max-w-[14rem] truncate" title="${esc(s.alamat || '')}">${esc(s.alamat || '')}</td>
         <td class="px-2">${esc(s.no_hp_ortu || '')}</td>
         <td class="px-2">${esc([s.nama_ayah, s.nama_ibu].filter(Boolean).join(' / '))}</td>
+        <td class="px-2">${esc(s.pekerjaan_ortu || '')}</td>
         <td class="px-2">${esc(s.status)}</td></tr>`;
   };
   let html = '';
@@ -193,16 +211,16 @@ function sIsiTabel() {
   sKelas.forEach((k) => {
     const isi = daftar.filter((s) => String(s.kelas_id) === String(k.id)).sort(sCmpNis);
     if (!isi.length) return;
-    html += `<tr class="bg-hijau/10 font-bold"><td colspan="13" class="px-2 py-1.5">Rombel ${esc(k.nama)} — ${isi.length} siswa</td></tr>`;
+    html += `<tr class="bg-hijau/10 font-bold"><td colspan="14" class="px-2 py-1.5">Rombel ${esc(k.nama)} — ${isi.length} siswa</td></tr>`;
     isi.forEach((s, i) => { html += barisSiswa(s, i + 1, k.nama); });
   });
   // Siswa dengan kelas_id kosong / kelasnya sudah dihapus tetap ditampilkan agar tidak "hilang" dari total
   const tanpaRombel = daftar.filter((s) => !idKelas.has(String(s.kelas_id))).sort(sCmpNis);
   if (tanpaRombel.length) {
-    html += `<tr class="bg-amber-100/70 font-bold"><td colspan="13" class="px-2 py-1.5">Tanpa Rombel — ${tanpaRombel.length} siswa</td></tr>`;
+    html += `<tr class="bg-amber-100/70 font-bold"><td colspan="14" class="px-2 py-1.5">Tanpa Rombel — ${tanpaRombel.length} siswa</td></tr>`;
     tanpaRombel.forEach((s, i) => { html += barisSiswa(s, i + 1, '-'); });
   }
-  $('#ds-body').innerHTML = html || '<tr><td colspan="13" class="px-2 py-4 text-center text-ink/60">Belum ada data siswa.</td></tr>';
+  $('#ds-body').innerHTML = html || '<tr><td colspan="14" class="px-2 py-4 text-center text-ink/60">Belum ada data siswa.</td></tr>';
   $('#ds-info').textContent = daftar.length + ' siswa ditampilkan dari ' + sSiswa.length + ' total.';
 }
 
@@ -222,6 +240,666 @@ function sUbahSiswa() {
   const s = sSiswa.find((x) => String(x.id) === String(sPilihId));
   if (!s) return alert('Pilih terlebih dahulu data siswa.');
   sFormSiswa(s.id);
+}
+
+function sBukaPeruntukan() {
+  const modal = sModal('Peruntukan', `
+    <div class="grid gap-3 sm:grid-cols-2">
+      <button type="button" data-speruntukan="puskes"
+        class="rounded-xl border border-hijau/30 bg-hijau/5 px-4 py-5 text-left hover:bg-hijau/10 hover:border-hijau transition">
+        <span class="block font-extrabold text-sm text-hijau">Data untuk Puskes</span>
+        <span class="mt-1 block text-xs text-ink/60">Buka peruntukan data untuk Puskes</span>
+      </button>
+      <button type="button" data-speruntukan="rapot"
+        class="rounded-xl border border-hijau/30 bg-hijau/5 px-4 py-5 text-left hover:bg-hijau/10 hover:border-hijau transition">
+        <span class="block font-extrabold text-sm text-hijau">Daftar Pengambilan Rapot</span>
+        <span class="mt-1 block text-xs text-ink/60">Buka daftar pengambilan rapot</span>
+      </button>
+    </div>`, 'max-w-xl');
+  modal.querySelectorAll('[data-speruntukan]').forEach((button) => {
+    button.onclick = () => {
+      if (button.dataset.speruntukan === 'puskes') sBukaPuskes();
+      else sBukaRapot();
+    };
+  });
+}
+
+function sSiswaPuskes(kelasId) {
+  return sSiswa
+    .filter((s) => s.status === 'aktif' &&
+      (kelasId === 'semua' || String(s.kelas_id) === String(kelasId)))
+    .sort(sCmpNis);
+}
+
+function sBersihkanPuskes(v) {
+  return String(v || '').replace(/\s+/g, ' ').trim();
+}
+
+function sTabelPuskes(kelasId, cetak = false) {
+  const kelas = kelasId === 'semua'
+    ? 'SEMUA ROMBEL'
+    : `KELAS ${String(sNamaKelas(kelasId)).toUpperCase()}`;
+  const daftar = sSiswaPuskes(kelasId);
+  const baris = daftar.map((s, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td class="puskes-nama">${esc(sBersihkanPuskes(s.nama))}</td>
+      <td>${s.jenis_kelamin === 'Laki-laki' ? 'L' : s.jenis_kelamin === 'Perempuan' ? 'P' : ''}</td>
+      <td>${esc(s.nisn || '')}</td>
+      <td>${esc(s.tempat_lahir || '')}</td>
+      <td>${esc(sTglID(s.tgl_lahir))}</td>
+      <td>${esc(s.nik || '')}</td>
+      <td>${esc(s.agama || '')}</td>
+      <td class="puskes-alamat" title="${esc(s.alamat || '')}">${esc(sBersihkanPuskes(s.alamat))}</td>
+      <td>${esc(s.no_hp_ortu || '')}</td>
+      <td>${esc(s.nama_ayah || '')}</td>
+      <td>${esc(s.nama_ibu || '')}</td>
+      <td>${esc(sNamaKelas(s.kelas_id))}</td>
+      <td></td>
+      <td></td>
+    </tr>`).join('');
+  const laki = daftar.filter((s) => s.jenis_kelamin === 'Laki-laki').length;
+  const perempuan = daftar.filter((s) => s.jenis_kelamin === 'Perempuan').length;
+  const ringkas = `
+    <table class="puskes-ringkas">
+      <tbody>
+        <tr><td colspan="2" class="judul">Keterangan:</td></tr>
+        <tr><td>Laki-laki</td><td>${laki}</td></tr>
+        <tr><td>Perempuan</td><td>${perempuan}</td></tr>
+        <tr><td>Total</td><td>${daftar.length}</td></tr>
+      </tbody>
+    </table>`;
+  return `
+    <h3 class="puskes-judul">Daftar Peserta Didik ${esc(kelas)}</h3>
+    <h4 class="puskes-sekolah">SDN SUKAMAHI 03</h4>
+    <div class="${cetak ? 'puskes-cetak-wrap' : 'overflow-x-auto'}">
+      <table class="puskes-tabel">
+        <thead><tr>
+          <th>No</th><th>Nama</th><th>JK</th><th>NISN</th><th>Tempat Lahir</th><th>Tanggal Lahir</th>
+          <th>NIK</th><th>Agama</th><th>Alamat</th><th>HP</th><th>Nama Ayah</th><th>Nama Ibu</th>
+          <th>Kelas</th><th>BB</th><th>TB</th>
+        </tr></thead>
+        <tbody>${baris || '<tr><td colspan="15" class="kosong">Tidak ada siswa aktif pada pilihan ini.</td></tr>'}</tbody>
+      </table>
+    </div>
+    ${ringkas}`;
+}
+
+let sRapotIdentitasCache = null;
+
+async function sMuatRapotIdentitas(paksa = false) {
+  if (sRapotIdentitasCache && !paksa) return sRapotIdentitasCache;
+  try {
+    const { data, error } = await sb
+      .from('identitas_sekolah')
+      .select('nama_sekolah,kop_surat_path')
+      .eq('id', 1)
+      .maybeSingle();
+    if (error) throw error;
+    sRapotIdentitasCache = data || null;
+  } catch (e) {
+    sRapotIdentitasCache = null;
+  }
+  return sRapotIdentitasCache;
+}
+
+async function sMuatRapotKopDataUrl(paksa = false) {
+  const identitas = await sMuatRapotIdentitas(paksa);
+  if (!identitas || !identitas.kop_surat_path) return '';
+  try {
+    // Bucket kop-surat privat: pakai signed URL, bukan getPublicUrl.
+    const { data: signed, error: signErr } = await sb.storage
+      .from('kop-surat')
+      .createSignedUrl(identitas.kop_surat_path, 600);
+    if (signErr || !signed || !signed.signedUrl) return '';
+    const url = signed.signedUrl;
+    const response = await fetch(url);
+    if (!response.ok) return '';
+    const blob = await response.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } catch (e) {
+    console.error('Gagal memuat kop surat rapot:', e);
+    return '';
+  }
+}
+
+function sWaliKelas(kelasId) {
+  const kelas = sKelas.find((k) => String(k.id) === String(kelasId));
+  if (!kelas || !kelas.wali_guru_id) return '';
+  const guru = sGuru.find((g) => String(g.id) === String(kelas.wali_guru_id));
+  return guru ? (guru.nama || '') : '';
+}
+
+function sSiswaRapot(kelasId) {
+  return sSiswa
+    .filter((s) => String(s.kelas_id) === String(kelasId) && s.status === 'aktif')
+    .sort(sCmpNis);
+}
+
+function sFormatNisRapot(s) {
+  const nisn = String(s.nisn || '').trim();
+  const nis = String(s.nis || '').trim();
+  if (nisn && nis) return `${nisn} / ${nis}`;
+  return nisn || nis;
+}
+
+async function sTabelRapot(kelasId, semester, tahunAjaran, bulanCetak = '', tahunCetak = '') {
+  const identitas = await sMuatRapotIdentitas();
+  const namaSekolah = identitas && identitas.nama_sekolah
+    ? identitas.nama_sekolah
+    : 'SDN SUKAMAHI 03';
+  const kelas = sNamaKelas(kelasId);
+  const wali = sWaliKelas(kelasId);
+  const daftar = sSiswaRapot(kelasId);
+  const baris = daftar.map((s, i) => `
+    <tr>
+      <td class="col-no">${i + 1}</td>
+      <td class="col-nis">${esc(sFormatNisRapot(s))}</td>
+      <td class="col-nama">${esc(sBersihkanPuskes(s.nama))}</td>
+      <td class="col-ortu"></td>
+      <td class="col-ttd"></td>
+    </tr>`).join('');
+
+  return `
+    <div id="srapot-kop-wrap"></div>
+    <div class="rapot-judul">
+      <h2>DAFTAR PENGAMBILAN RAPOT SISWA</h2>
+      <h3>${esc(namaSekolah)}</h3>
+      <h3>SEMESTER ${esc(semester)} TAHUN PELAJARAN ${esc(tahunAjaran)}</h3>
+      <p>Jenis Rombel: Kelas Utama - Nama Rombel: ${esc(kelas)} - Semester ${esc(semester)} - Wali Kelas: ${esc(wali)}</p>
+    </div>
+    <table class="rapot-tabel">
+      <colgroup>
+        <col style="width:6%">
+        <col style="width:22%">
+        <col style="width:27%">
+        <col style="width:25%">
+        <col style="width:20%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th colspan="2" class="rapot-nomor">NOMOR</th>
+          <th rowspan="2" class="col-nama">NAMA SISWA</th>
+          <th rowspan="2" class="col-ortu">NAMA ORANG TUA</th>
+          <th rowspan="2" class="col-ttd">TANDA TANGAN</th>
+        </tr>
+        <tr>
+          <th class="col-urut">URUT</th>
+          <th class="col-nis">NISN / NIS</th>
+        </tr>
+      </thead>
+      <tbody>${baris}</tbody>
+    </table>
+    <div class="rapot-footer">
+      <div class="rapot-kosong"></div>
+      <div class="rapot-ttd">
+        <p>Cikarang Pusat, &nbsp;&nbsp;&nbsp; <span class="rapot-tanggal"></span> ${esc(bulanCetak || '')} ${esc(tahunCetak || '')}</p>
+        <p>Wali Kelas:</p>
+        <div class="rapot-ruang-ttd"></div>
+        <p class="rapot-nama-wali">${esc(wali)}</p>
+      </div>
+    </div>`;
+}
+
+function sBukaRapot() {
+  const opsi = sKelas.map((k) => `<option value="${k.id}">${esc(k.nama)}</option>`).join('');
+  const tahunSekarang = new Date().getFullYear();
+  const bulanSekarang = new Date().getMonth();
+  const bulanNama = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const opsiBulan = bulanNama.map((nama, i) => `<option value="${esc(nama)}" ${i === bulanSekarang ? 'selected' : ''}>${esc(nama)}</option>`).join('');
+  sModal('Daftar Pengambilan Rapot', `
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-end gap-2">
+        <label class="text-xs font-bold text-ink/70">Pilih Rombel
+          <select id="srapot-kelas" class="${S_INP} block mt-1 min-w-[12rem]">${opsi}</select>
+        </label>
+        <label class="text-xs font-bold text-ink/70">Semester
+          <select id="srapot-semester" class="${S_INP} block mt-1">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+          </select>
+        </label>
+        <label class="text-xs font-bold text-ink/70">Tahun Pelajaran
+          <input id="srapot-tahun" value="${tahunSekarang - 1}/${tahunSekarang}" class="${S_INP} block mt-1 w-32">
+        </label>
+        <label class="text-xs font-bold text-ink/70">Bulan
+          <select id="srapot-bulan" class="${S_INP} block mt-1">${opsiBulan}</select>
+        </label>
+        <label class="text-xs font-bold text-ink/70">Tahun
+          <input id="srapot-tahun-cetak" type="number" value="${tahunSekarang}" class="${S_INP} block mt-1 w-24">
+        </label>
+        <button type="button" id="srapot-print" class="${S_BTN}">Cetak / Print</button>
+        <button type="button" id="srapot-excel" class="${S_BTN_O}">Unduh Excel</button>
+      </div>
+      <style>
+        #srapot-preview{background:#fff;border:1px solid rgba(0,0,0,.15);padding:12px}
+        .rapot-judul{text-align:center;color:#000;margin:4px 0 10px}
+        .rapot-judul h2,.rapot-judul h3{margin:2px 0}
+        .rapot-judul h2{font-size:15px;font-weight:800}.rapot-judul h3{font-size:13px;font-weight:800}
+        .rapot-judul p{margin:8px 0 4px;font-size:10px;text-align:left}
+        .rapot-tabel{border-collapse:collapse;width:100%;font-size:10px;table-layout:fixed}
+        .rapot-tabel th,.rapot-tabel td{border:1px solid #000;padding:4px;height:24px}
+        .rapot-tabel th{text-align:center;font-weight:800}.rapot-tabel td.col-no{text-align:center}
+        .rapot-tabel .col-nomor{width:28%}.rapot-tabel .col-urut{width:6%}.rapot-tabel .col-nis{width:22%}
+        .rapot-tabel td.col-nis{font-size:8.5px;white-space:nowrap;overflow:hidden;text-overflow:clip}
+        .rapot-tabel th.col-nis{font-size:9px;white-space:nowrap}
+        .rapot-tabel .col-nama{width:28%}.rapot-tabel .col-ortu{width:23%}.rapot-tabel .col-ttd{width:17%}
+        .rapot-footer{display:grid;grid-template-columns:55% 45%;margin-top:12px;font-size:10px}
+        .rapot-ttd{text-align:left}.rapot-ttd p{margin:3px 0}
+        .rapot-tanggal{display:inline-block;width:55px;border-bottom:1px solid #000;vertical-align:baseline;margin-right:4px}
+        .rapot-ruang-ttd{height:55px}.rapot-nama-wali{font-weight:700}
+      </style>
+      <div id="srapot-preview" class="overflow-auto max-h-[70vh]"></div>
+    </div>`, 'max-w-[95vw]');
+
+  const refresh = async () => {
+    const kelasId = $('#srapot-kelas').value;
+    const semester = $('#srapot-semester').value;
+    const tahun = $('#srapot-tahun').value.trim();
+    const bulan = $('#srapot-bulan').value;
+    const tahunCetak = $('#srapot-tahun-cetak').value.trim();
+    $('#srapot-preview').innerHTML = await sTabelRapot(kelasId, semester, tahun, bulan, tahunCetak);
+    const kopWrap = $('#srapot-preview #srapot-kop-wrap');
+    if (kopWrap) {
+      const kopDataUrl = await sMuatRapotKopDataUrl();
+      if (kopDataUrl) {
+        kopWrap.innerHTML = `<img src="${esc(kopDataUrl)}" style="width:100%;max-height:180px;object-fit:contain;display:block;margin:0 auto 8px" alt="Kop Surat">`;
+      }
+    }
+  };
+  $('#srapot-kelas').onchange = refresh;
+  $('#srapot-semester').onchange = refresh;
+  $('#srapot-tahun').oninput = refresh;
+  $('#srapot-bulan').onchange = refresh;
+  $('#srapot-tahun-cetak').oninput = refresh;
+  $('#srapot-print').onclick = () => sCetakRapot(
+    $('#srapot-kelas').value,
+    $('#srapot-semester').value,
+    $('#srapot-tahun').value.trim(),
+    $('#srapot-bulan').value,
+    $('#srapot-tahun-cetak').value.trim()
+  );
+  $('#srapot-excel').onclick = () => sUnduhRapotExcel(
+    $('#srapot-kelas').value,
+    $('#srapot-semester').value,
+    $('#srapot-tahun').value.trim(),
+    $('#srapot-bulan').value,
+    $('#srapot-tahun-cetak').value.trim()
+  );
+  refresh();
+}
+
+async function sUnduhRapotExcel(kelasId, semester, tahunAjaran, bulanCetak = '', tahunCetak = '') {
+  let X;
+  try {
+    X = await muatXlsx();
+  } catch (e) {
+    return alert(galatXlsx(e));
+  }
+
+  const identitas = await sMuatRapotIdentitas();
+  const namaSekolah = identitas && identitas.nama_sekolah
+    ? identitas.nama_sekolah
+    : 'SDN SUKAMAHI 03';
+  const kelas = sNamaKelas(kelasId);
+  const wali = sWaliKelas(kelasId);
+  const daftar = sSiswaRapot(kelasId);
+
+  const wb = X.utils.book_new();
+  const aoa = [
+    ['DAFTAR PENGAMBILAN RAPOT SISWA'],
+    [namaSekolah],
+    [`SEMESTER ${semester} TAHUN PELAJARAN ${tahunAjaran}`],
+    [`Jenis Rombel: Kelas Utama - Nama Rombel: ${kelas} - Semester ${semester} - Wali Kelas: ${wali}`],
+    [],
+    ['NOMOR', '', 'NAMA SISWA', 'NAMA ORANG TUA', 'TANDA TANGAN'],
+    ['URUT', 'NISN / NIS', '', '', '']
+  ];
+
+  daftar.forEach((s, i) => {
+    aoa.push([i + 1, sFormatNisRapot(s), sBersihkanPuskes(s.nama), '', '']);
+  });
+
+  aoa.push([]);
+  aoa.push(['', '', '', `Cikarang Pusat, ${bulanCetak || ''} ${tahunCetak || ''}`, '']);
+  aoa.push(['', '', '', 'Wali Kelas:', '']);
+  aoa.push([], []);
+  aoa.push(['', '', '', wali, '']);
+
+  const ws = X.utils.aoa_to_sheet(aoa);
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } },
+    { s: { r: 2, c: 0 }, e: { r: 2, c: 4 } },
+    { s: { r: 3, c: 0 }, e: { r: 3, c: 4 } }
+  ];
+  ws['!cols'] = [
+    { wch: 8 }, { wch: 24 }, { wch: 32 }, { wch: 28 }, { wch: 22 }
+  ];
+  ws['!freeze'] = { xSplit: 0, ySplit: 7 };
+  ws['!autofilter'] = daftar.length ? { ref: `A7:E${7 + daftar.length}` } : undefined;
+  ws['!rows'] = [
+    { hpx: 30 }, { hpx: 24 }, { hpx: 24 }, { hpx: 22 }, { hpx: 8 },
+    { hpx: 28 }, { hpx: 28 },
+    ...daftar.map(() => ({ hpx: 24 }))
+  ];
+
+  const borderTipis = {
+    top: { style: 'thin', color: { rgb: '000000' } },
+    bottom: { style: 'thin', color: { rgb: '000000' } },
+    left: { style: 'thin', color: { rgb: '000000' } },
+    right: { style: 'thin', color: { rgb: '000000' } }
+  };
+  const titleFont = { bold: true, sz: 16, name: 'Calibri' };
+  const headerFont = { bold: true, sz: 11, name: 'Calibri' };
+  const dataFont = { sz: 10, name: 'Calibri' };
+
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 5; c++) {
+      const ref = X.utils.encode_cell({ r, c });
+      ws[ref] = ws[ref] || { t: 's', v: '' };
+      ws[ref].s = {
+        font: titleFont,
+        alignment: { horizontal: r === 3 ? 'left' : 'center', vertical: 'center' },
+        border: borderTipis
+      };
+    }
+  }
+
+  for (let r = 5; r < 7; r++) {
+    for (let c = 0; c < 5; c++) {
+      const ref = X.utils.encode_cell({ r, c });
+      if (!ws[ref]) continue;
+      ws[ref].s = {
+        font: headerFont,
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: borderTipis,
+        fill: { fgColor: { rgb: 'E5E7EB' }, patternType: 'solid' }
+      };
+    }
+  }
+
+  for (let r = 7; r < 7 + daftar.length; r++) {
+    for (let c = 0; c < 5; c++) {
+      const ref = X.utils.encode_cell({ r, c });
+      if (!ws[ref]) continue;
+      ws[ref].s = {
+        font: dataFont,
+        alignment: {
+          horizontal: c === 0 ? 'center' : 'left',
+          vertical: 'center',
+          wrapText: false
+        },
+        border: borderTipis
+      };
+    }
+  }
+
+  const namaSheet = String(kelas || 'Rombel')
+    .replace(/[\\/?*[\]:]/g, '')
+    .slice(0, 31) || 'Rombel';
+  X.utils.book_append_sheet(wb, ws, namaSheet);
+
+  X.writeFile(wb, `Daftar-Pengambilan-Rapot-${namaSheet}.xlsx`);
+}
+
+async function sCetakRapot(kelasId, semester, tahunAjaran, bulanCetak = '', tahunCetak = '') {
+  const isi = await sTabelRapot(kelasId, semester, tahunAjaran, bulanCetak, tahunCetak);
+  const kopDataUrl = await sMuatRapotKopDataUrl();
+  const kop = kopDataUrl
+    ? `<img src="${esc(kopDataUrl)}" style="width:100%;max-height:55mm;object-fit:contain;display:block;margin:0 auto 2mm" alt="Kop Surat">`
+    : '';
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Daftar Pengambilan Rapot</title>
+    <style>
+      @page{size:215mm 330mm;margin:10mm 12mm}
+      body{font-family:'Times New Roman',serif;font-size:10pt;color:#000;margin:0}
+      .rapot-judul{text-align:center;margin:0 0 8mm}
+      .rapot-judul h2,.rapot-judul h3{margin:1mm 0}.rapot-judul h2{font-size:13pt}
+      .rapot-judul h3{font-size:11pt}.rapot-judul p{margin:5mm 0 2mm;text-align:left;font-size:9pt}
+      .rapot-tabel{border-collapse:collapse;width:100%;font-size:9pt;table-layout:fixed}
+      .rapot-tabel th,.rapot-tabel td{border:1px solid #000;height:7mm;padding:1.5mm;vertical-align:middle}
+      .rapot-tabel th{text-align:center;font-weight:bold}.rapot-tabel td.col-no{text-align:center}
+      .rapot-tabel .col-urut{width:6%}.rapot-tabel .col-nis{width:22%;font-size:7.5pt;white-space:nowrap}
+      .rapot-tabel .col-nama{width:27%}.rapot-tabel .col-ortu{width:25%}.rapot-tabel .col-ttd{width:20%}
+      .rapot-footer{display:grid;grid-template-columns:55% 45%;margin-top:8mm;font-size:9pt}
+      .rapot-ttd{text-align:left}.rapot-ttd p{margin:2mm 0}.rapot-ruang-ttd{height:24mm}
+      .rapot-tanggal{display:inline-block;width:28mm;border-bottom:1px solid #000;vertical-align:baseline;margin-right:2mm}
+      .rapot-nama-wali{font-weight:bold}
+    </style></head><body>${kop}${isi}</body></html>`;
+  const win = window.open('', '_blank');
+  if (!win) return alert('Pop-up diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi.');
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.onload = () => win.print();
+}
+
+function sBukaPuskes() {
+  const opsi = '<option value="semua">Semua Rombel</option>' +
+    sKelas.map((k) => `<option value="${k.id}">${esc(k.nama)}</option>`).join('');
+  sModal('Data untuk Puskes', `
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-end gap-2">
+        <label class="text-xs font-bold text-ink/70">Pilih Rombel
+          <select id="spuskes-kelas" class="${S_INP} block mt-1 min-w-[12rem]">${opsi}</select>
+        </label>
+        <button type="button" id="spuskes-print" class="${S_BTN}">Cetak / Print</button>
+        <button type="button" id="spuskes-excel" class="${S_BTN_O}">Unduh Excel</button>
+      </div>
+      <style>
+        .puskes-tabel{border-collapse:collapse;width:100%;font-size:11px;white-space:nowrap}
+        .puskes-tabel th,.puskes-tabel td{border:1px solid #000;padding:4px 5px;vertical-align:middle;overflow:hidden;text-overflow:ellipsis}
+        .puskes-tabel th{text-align:center;background:#f1f5f9;font-weight:700;height:38px;line-height:1.15;padding:6px 5px;font-size:12px}
+        .puskes-tabel tbody td{height:26px;line-height:26px;white-space:nowrap}
+        .puskes-tabel th:nth-child(2){width:170px}.puskes-tabel th:nth-child(9){width:220px}
+        .puskes-nama,.puskes-alamat{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .puskes-tabel td:nth-child(1),.puskes-tabel td:nth-child(3),.puskes-tabel td:nth-child(13),.puskes-tabel td:nth-child(14),.puskes-tabel td:nth-child(15){text-align:center}
+        .puskes-judul,.puskes-sekolah{text-align:left;color:#000;margin:0 0 4px}
+        .puskes-judul{font-size:16px;font-weight:800}
+        .puskes-sekolah{font-size:13px;font-weight:800;margin-bottom:12px}
+        .puskes-ringkas{border-collapse:collapse;margin-top:10px;width:150px;font-size:11px}
+        .puskes-ringkas td{border:1px solid #000;padding:3px 6px}
+        .puskes-ringkas td:last-child{text-align:center;width:60px}
+        .puskes-ringkas .judul{font-weight:700}
+        .puskes-tabel .kosong{text-align:center;padding:12px}
+      </style>
+      <div id="spuskes-preview" class="overflow-x-auto border border-ink/10 rounded-lg p-3">${sTabelPuskes('semua')}</div>
+    </div>`, 'max-w-[95vw]');
+
+  $('#spuskes-kelas').onchange = () => {
+    $('#spuskes-preview').innerHTML = sTabelPuskes($('#spuskes-kelas').value);
+  };
+  $('#spuskes-print').onclick = () => sCetakPuskes($('#spuskes-kelas').value);
+  $('#spuskes-excel').onclick = sUnduhPuskesExcel;
+}
+
+function sCetakPuskes(kelasId) {
+  const isi = sTabelPuskes(kelasId, true);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Data untuk Puskes</title>
+    <style>
+      @page{size:330mm 215mm;orientation:landscape;margin:7mm}
+      body{font-family:Arial,sans-serif;color:#000;margin:0;font-size:9pt}
+      .puskes-tabel{border-collapse:collapse;width:100%;table-layout:fixed;font-size:7.5pt}
+      .puskes-tabel th,.puskes-tabel td{border:1px solid #000;padding:3px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .puskes-tabel tbody td{height:5.2mm;line-height:5.2mm;max-height:5.2mm}
+      .puskes-nama,.puskes-alamat{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .puskes-tabel th{text-align:center;font-weight:bold;background:#fff;height:8mm;line-height:1.15;padding:1.5mm 1.5mm;white-space:normal;font-size:8pt}
+      .puskes-tabel td:nth-child(1),.puskes-tabel td:nth-child(3),.puskes-tabel td:nth-child(13),.puskes-tabel td:nth-child(14),.puskes-tabel td:nth-child(15){text-align:center}
+      .puskes-tabel th:nth-child(1){width:28px}.puskes-tabel th:nth-child(2){width:110px}.puskes-tabel th:nth-child(3){width:28px}
+      .puskes-tabel th:nth-child(4){width:72px}.puskes-tabel th:nth-child(5){width:70px}.puskes-tabel th:nth-child(6){width:72px}
+      .puskes-tabel th:nth-child(7){width:92px}.puskes-tabel th:nth-child(8){width:52px}.puskes-tabel th:nth-child(9){width:80px}
+      .puskes-tabel th:nth-child(10){width:64px}.puskes-tabel th:nth-child(11){width:82px}.puskes-tabel th:nth-child(12){width:82px}
+      .puskes-tabel th:nth-child(13){width:35px}.puskes-tabel th:nth-child(14){width:28px}.puskes-tabel th:nth-child(15){width:28px}
+      .puskes-judul,.puskes-sekolah{text-align:left;margin:0 0 3px}
+      .puskes-judul{font-size:13pt;font-weight:bold}.puskes-sekolah{font-size:11pt;font-weight:bold;margin-bottom:8px}
+      .puskes-ringkas{border-collapse:collapse;margin-top:8px;width:145px;font-size:8pt}
+      .puskes-ringkas td{border:1px solid #000;padding:2px 5px}.puskes-ringkas td:last-child{text-align:center;width:50px}
+      .puskes-ringkas .judul{font-weight:bold}
+      .puskes-tabel .kosong{text-align:center;padding:10px}
+    </style></head><body>${isi}</body></html>`;
+  const win = window.open('', '_blank');
+  if (!win) return alert('Pop-up diblokir browser. Izinkan pop-up untuk halaman ini, lalu coba lagi.');
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.onload = () => win.print();
+}
+
+async function sUnduhPuskesExcel() {
+  let X;
+  try {
+    X = await muatXlsx();
+  } catch (e) {
+    return alert(galatXlsx(e));
+  }
+
+  const header = [
+    'No', 'Nama', 'JK', 'NISN', 'Tempat Lahir', 'Tanggal Lahir', 'NIK',
+    'Agama', 'Alamat', 'HP', 'Nama Ayah', 'Nama Ibu', 'Kelas', 'BB', 'TB'
+  ];
+  const wb = X.utils.book_new();
+  let jumlahSheet = 0;
+
+  sKelas.forEach((kelas) => {
+    const daftar = sSiswaPuskes(kelas.id);
+    if (!daftar.length) return;
+    const namaSheet = String(kelas.nama || 'Rombel')
+      .replace(/[\\/?*[\]:]/g, '')
+      .slice(0, 31) || 'Rombel';
+
+    const aoa = [
+      [`Daftar Peserta Didik KELAS ${String(kelas.nama || '').toUpperCase()}`],
+      ['SDN SUKAMAHI 03'],
+      [],
+      header
+    ];
+
+    daftar.forEach((s, i) => {
+      aoa.push([
+        i + 1,
+        sBersihkanPuskes(s.nama),
+        s.jenis_kelamin === 'Laki-laki' ? 'L' : s.jenis_kelamin === 'Perempuan' ? 'P' : '',
+        s.nisn || '',
+        s.tempat_lahir || '',
+        s.tgl_lahir ? sTglID(s.tgl_lahir) : '',
+        s.nik || '',
+        s.agama || '',
+        sBersihkanPuskes(s.alamat),
+        s.no_hp_ortu || '',
+        s.nama_ayah || '',
+        s.nama_ibu || '',
+        sNamaKelas(s.kelas_id),
+        '',
+        ''
+      ]);
+    });
+
+    const laki = daftar.filter((s) => s.jenis_kelamin === 'Laki-laki').length;
+    const perempuan = daftar.filter((s) => s.jenis_kelamin === 'Perempuan').length;
+    aoa.push([]);
+    aoa.push(['Keterangan:', '']);
+    aoa.push(['Laki-laki', laki]);
+    aoa.push(['Perempuan', perempuan]);
+    aoa.push(['Total', daftar.length]);
+
+    const ws = X.utils.aoa_to_sheet(aoa);
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: header.length - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: header.length - 1 } }
+    ];
+    ws['!rows'] = [
+      { hpx: 30 },
+      { hpx: 24 },
+      { hpx: 8 },
+      { hpx: 34 },
+      ...daftar.map(() => ({ hpx: 18 }))
+    ];
+
+    const judulFont = { bold: true, sz: 16, name: 'Calibri' };
+    const headerFont = { bold: true, sz: 11, name: 'Calibri' };
+    const dataFont = { sz: 10, name: 'Calibri' };
+    const borderTipis = {
+      top: { style: 'thin', color: { rgb: '000000' } },
+      bottom: { style: 'thin', color: { rgb: '000000' } },
+      left: { style: 'thin', color: { rgb: '000000' } },
+      right: { style: 'thin', color: { rgb: '000000' } }
+    };
+
+    ws.A1.s = {
+      font: judulFont,
+      alignment: { horizontal: 'left', vertical: 'center' },
+      border: borderTipis
+    };
+    ws.A2.s = {
+      font: judulFont,
+      alignment: { horizontal: 'left', vertical: 'center' },
+      border: borderTipis
+    };
+    for (let c = 1; c < header.length; c++) {
+      const refJudul = X.utils.encode_cell({ r: 0, c });
+      const refSekolah = X.utils.encode_cell({ r: 1, c });
+      ws[refJudul] = ws[refJudul] || { t: 's', v: '' };
+      ws[refSekolah] = ws[refSekolah] || { t: 's', v: '' };
+      ws[refJudul].s = { border: borderTipis };
+      ws[refSekolah].s = { border: borderTipis };
+    }
+
+    header.forEach((_, c) => {
+      const ref = X.utils.encode_cell({ r: 3, c });
+      ws[ref].s = {
+        font: headerFont,
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: borderTipis,
+        fill: { fgColor: { rgb: 'E5E7EB' }, patternType: 'solid' }
+      };
+    });
+
+    for (let r = 4; r < 4 + daftar.length; r++) {
+      for (let c = 0; c < header.length; c++) {
+        const ref = X.utils.encode_cell({ r, c });
+        if (!ws[ref]) continue;
+        ws[ref].s = {
+          font: dataFont,
+          alignment: {
+            horizontal: c === 0 || c === 2 || c === 12 || c === 13 || c === 14 ? 'center' : 'left',
+            vertical: 'center',
+            wrapText: false
+          },
+          border: borderTipis
+        };
+      }
+    }
+
+    const ringkasStart = 4 + daftar.length + 1;
+    for (let r = ringkasStart; r < aoa.length; r++) {
+      for (let c = 0; c < 2; c++) {
+        const ref = X.utils.encode_cell({ r, c });
+        if (!ws[ref]) continue;
+        ws[ref].s = {
+          font: c === 0 && r === ringkasStart ? { bold: true, sz: 10, name: 'Calibri' } : dataFont,
+          alignment: { horizontal: c === 1 ? 'center' : 'left', vertical: 'center' },
+          border: borderTipis
+        };
+      }
+    }
+    ws['!cols'] = [
+      { wch: 5 }, { wch: 28 }, { wch: 5 }, { wch: 16 }, { wch: 14 }, { wch: 15 },
+      { wch: 18 }, { wch: 10 }, { wch: 32 }, { wch: 16 }, { wch: 22 }, { wch: 22 },
+      { wch: 10 }, { wch: 8 }, { wch: 8 }
+    ];
+    ws['!freeze'] = { xSplit: 0, ySplit: 4 };
+    ws['!autofilter'] = { ref: `A4:O${4 + daftar.length}` };
+    X.utils.book_append_sheet(wb, ws, namaSheet);
+    jumlahSheet++;
+  });
+
+  if (!jumlahSheet) return alert('Belum ada data siswa aktif pada rombel yang tersedia.');
+  X.writeFile(wb, 'Data-Puskes-SDN-Sukamahi-03.xlsx');
 }
 
 /* ---------- Dropdown "Aksi" di toolbar Data Siswa ---------- */
@@ -271,6 +949,7 @@ function sFormSiswa(id) {
     <div class="sm:col-span-2">${f('alamat', 'Alamat')}</div>
     ${f('no_hp_ortu', 'No HP Orang Tua')}${sel('status', 'Status', [['aktif', 'aktif'], ['pindah', 'pindah'], ['lulus', 'lulus']], d.status)}
     ${f('nama_ayah', 'Nama Ayah')}${f('nama_ibu', 'Nama Ibu')}
+    ${sel('pekerjaan_ortu', 'Pekerjaan Orang Tua', [['', '-'], ...S_PEKERJAAN.map((p) => [p, p])], d.pekerjaan_ortu)}
     <div class="sm:col-span-2 flex items-center gap-2 pt-2 border-t border-ink/10 mt-1">
       ${s ? '<button type="button" id="s-form-hapus" class="rounded-lg bg-red-600 text-white text-xs font-semibold px-3 py-1.5 hover:bg-red-700">Hapus Siswa</button>' : ''}
       <button type="button" data-smodal-tutup class="${S_BTN_O} ml-auto">Batal</button>
@@ -287,7 +966,8 @@ function sFormSiswa(id) {
       nama: v('nama'), jenis_kelamin: v('jenis_kelamin'), kelas_id: Number(fd.get('kelas_id')),
       nisn: v('nisn'), nis: v('nis'), tempat_lahir: v('tempat_lahir'), tgl_lahir: v('tgl_lahir'),
       nik: v('nik'), agama: v('agama'), alamat: v('alamat'), no_hp_ortu: v('no_hp_ortu'),
-      nama_ayah: v('nama_ayah'), nama_ibu: v('nama_ibu'), status: v('status') || 'aktif',
+      nama_ayah: v('nama_ayah'), nama_ibu: v('nama_ibu'),
+      pekerjaan_ortu: v('pekerjaan_ortu'), status: v('status') || 'aktif',
     };
     if (!row.nama) return alert('Nama siswa wajib diisi.');
     if (!row.kelas_id) return alert('Rombel wajib dipilih.');
@@ -354,7 +1034,7 @@ let sBatch = { valid: [], invalid: [] };
 async function sUnduhTemplate() {
   let X;
   try { X = await muatXlsx(); } catch (e) { return alert(galatXlsx(e)); }
-  const contoh = [1, 'Contoh Siswa', 'L', '1234', '0123456789', 'Bekasi', '2018-05-21', '3216000000000001', 'Islam', 'Jl. Contoh No. 1', '081234567890', 'Nama Ayah', 'Nama Ibu', '1a', 'aktif'];
+  const contoh = [1, 'Contoh Siswa', 'L', '1234', '0123456789', 'Bekasi', '2018-05-21', '3216000000000001', 'Islam', 'Jl. Contoh No. 1', '081234567890', 'Nama Ayah', 'Nama Ibu', 'PNS', '1a', 'aktif'];
   const ws = X.utils.aoa_to_sheet([S_KOLOM_BATCH, contoh]);
   // NIS/NISN/NIK/No HP sebagai teks agar angka 0 di depan tidak hilang
   [3, 4, 7, 10].forEach((c) => { const a = X.utils.encode_cell({ r: 1, c }); if (ws[a]) { ws[a].t = 's'; ws[a].v = String(ws[a].v); } });
@@ -371,8 +1051,8 @@ async function sUnduhExcel() {
   // NIS/NISN/NIK/No HP dipaksa String agar sel Excel bertipe teks (angka 0 di depan tidak hilang).
   // Urutan kolom = S_KOLOM_BATCH, jadi file ini bisa langsung diunggah balik lewat Upload Batch.
   const barisSiswa = (daftar) => daftar.map((s, i) =>
-    [i + 1, String(s.nama ?? ''), jkS(s.jenis_kelamin), String(s.nis ?? ''), String(s.nisn ?? ''), String(s.tempat_lahir ?? ''), String(s.tgl_lahir ?? ''), String(s.nik ?? ''), String(s.agama ?? ''), String(s.alamat ?? ''), String(s.no_hp_ortu ?? ''), String(s.nama_ayah ?? ''), String(s.nama_ibu ?? ''), String(sNamaKelas(s.kelas_id)), String(s.status ?? '')]);
-  const LEBAR = [{ wch: 4 }, { wch: 26 }, { wch: 5 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 10 }, { wch: 28 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 8 }];
+    [i + 1, String(s.nama ?? ''), jkS(s.jenis_kelamin), String(s.nis ?? ''), String(s.nisn ?? ''), String(s.tempat_lahir ?? ''), String(s.tgl_lahir ?? ''), String(s.nik ?? ''), String(s.agama ?? ''), String(s.alamat ?? ''), String(s.no_hp_ortu ?? ''), String(s.nama_ayah ?? ''), String(s.nama_ibu ?? ''), String(s.pekerjaan_ortu ?? ''), String(sNamaKelas(s.kelas_id)), String(s.status ?? '')]);
+  const LEBAR = [{ wch: 4 }, { wch: 26 }, { wch: 5 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 20 }, { wch: 10 }, { wch: 28 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 12 }, { wch: 8 }];
   const wb = X.utils.book_new();
   // Sheet per rombel mengikuti urutan tabel kelas; siswa dalam satu rombel urut NIS (NIPD), sama seperti tabel di layar
   sKelas.forEach((k) => {
@@ -446,6 +1126,7 @@ function sPetaKolom(header) {
     no_hp_ortu: ['no hp orang tua', 'no hp ortu', 'no hp'],
     nama_ayah: ['nama ayah'],
     nama_ibu: ['nama ibu'],
+    pekerjaan_ortu: ['pekerjaan orang tua', 'pekerjaan ortu', 'pekerjaan'],
     kelas: ['rombel/kelas', 'rombel', 'kelas'],
     status: ['status'],
   };
@@ -495,6 +1176,7 @@ function sValidasiBatch(baris, kol, namaSheet) {
       nama, jenis_kelamin: jk, nisn, nis, tempat_lahir: str(ambil(r, 'tempat_lahir')), tgl_lahir: tgl,
       nik: str(ambil(r, 'nik')), agama: str(ambil(r, 'agama')), alamat: str(ambil(r, 'alamat')),
       no_hp_ortu: str(ambil(r, 'no_hp_ortu')), nama_ayah: str(ambil(r, 'nama_ayah')), nama_ibu: str(ambil(r, 'nama_ibu')),
+      pekerjaan_ortu: sNormPekerjaan(ambil(r, 'pekerjaan_ortu')),
       kelas_id: kelasId, status: ['aktif', 'pindah', 'lulus'].includes(status) ? status : 'aktif',
     });
   });
@@ -531,7 +1213,7 @@ function sBukaBatch() {
       baris = semua.slice(1)
         .filter((r) => r.some((c) => String(c).trim() !== ''))
         .filter((r) => !(/^(rombel|tanpa rombel)\b/i.test(String(r[0] ?? '').trim()) && r.slice(1).every((c) => String(c).trim() === '')));
-    } catch (err) { return alert('File tidak bisa dibaca: ' + err.message); }
+    } catch (err) { console.error('Gagal membaca file upload siswa:', err); return alert('File tidak bisa dibaca. Pastikan formatnya Excel yang valid lalu coba lagi.'); }
     if (baris.length > 2000) return alert('Maksimal 2000 baris per upload.');
     sBatch = sValidasiBatch(baris, kol, namaSheet);
     o.querySelector('#sb-hasil').textContent = `${sBatch.valid.length} baris valid, ${sBatch.invalid.length} baris tidak valid (dilewati)`;
@@ -675,6 +1357,7 @@ document.addEventListener('click', (e) => {
   const id = t.dataset.id ? Number(t.dataset.id) : null;
   if (t.dataset.saksi === 'tambah') sFormSiswa(null);
   else if (t.dataset.saksi === 'ubah') sUbahSiswa();
+  else if (t.dataset.saksi === 'peruntukan') sBukaPeruntukan();
   else if (t.dataset.saksi === 'batch') sBukaBatch();
   else if (t.dataset.saksi === 'unduh') sUnduhExcel();
   else if (t.dataset.saksi === 'hapus-batch') sHapusBatch();

@@ -129,15 +129,14 @@ async function jAlamatDariLokasi(lokasi) {
     body: { lat: lokasi.latitude, lon: lokasi.longitude },
   });
   if (error) {
-    let pesan = error.message || 'Gagal menghubungi layanan alamat.';
+    console.error('Gagal menghubungi layanan alamat:', error);
+    let pesan = 'Gagal menghubungi layanan alamat. Coba lagi nanti.';
     if (error.context instanceof Response) {
       const response = error.context.clone();
       try {
         const detail = await response.json();
-        if (detail && typeof detail.error === 'string') pesan = detail.error;
-      } catch {
-        pesan += ' (HTTP ' + response.status + ')';
-      }
+        if (detail && typeof detail.error === 'string' && detail.error.length <= 160) pesan = detail.error;
+      } catch { /* pakai pesan umum */ }
     }
     throw new Error(pesan);
   }
@@ -192,7 +191,7 @@ async function muatJurnal() {
   if (terbatas) q = q.eq('user_id', session.user.id);
   else if (jurnalUserId) q = q.eq('user_id', jurnalUserId);
   const { data, error } = await q.order('waktu').order('dibuat');
-  if (error) return alert('Gagal memuat jurnal: ' + error.message);
+  if (error) { console.error('Gagal memuat jurnal:', error); return alert('Gagal memuat jurnal. Coba lagi atau hubungi admin.'); }
   jurnalDaftar = data || [];
   renderJurnal();
   renderIdentitasJurnal();
@@ -612,6 +611,17 @@ async function jPasangStreamKamera(k, facingMode) {
   return true;
 }
 
+function jPesanKamera(error) {
+  const nama = String((error && error.name) || '');
+  if (nama === 'NotAllowedError' || nama === 'SecurityError') {
+    return 'Izin kamera ditolak. Izinkan akses kamera di browser lalu coba lagi.';
+  }
+  if (nama === 'NotFoundError' || nama === 'OverconstrainedError') {
+    return 'Kamera tidak ditemukan di perangkat ini.';
+  }
+  return 'Kamera tidak dapat dibuka. Coba lagi.';
+}
+
 async function gantiKamera() {
   const k = kameraAktif;
   if (!k || k.menggantiKamera) return;
@@ -632,10 +642,12 @@ async function gantiKamera() {
     try {
       await jPasangStreamKamera(k, modeLama);
     } catch (restoreError) {
-      jSetStatusKamera('Gagal mengganti kamera: ' + (restoreError.message || restoreError), 'error');
+      console.error('Gagal mengembalikan kamera:', error, restoreError);
+      jSetStatusKamera('Gagal mengganti kamera dan kamera sebelumnya tidak dapat dibuka kembali. Coba muat ulang halaman.', 'error');
       return;
     }
-    jSetStatusKamera('Kamera lain tidak dapat dibuka: ' + (error.message || error), 'error');
+    console.error('Gagal membuka kamera pengganti:', error);
+    jSetStatusKamera('Kamera lain tidak dapat dibuka. ' + jPesanKamera(error), 'error');
   } finally {
     if (kameraAktif === k) {
       k.menggantiKamera = false;
@@ -691,8 +703,9 @@ async function bukaKamera(idx) {
   try {
     await jPasangStreamKamera(kameraAktif, kameraAktif.facingMode);
   } catch (e) {
+    console.error('Tidak bisa membuka kamera:', e);
     tutupModalKamera();
-    alert('Tidak bisa membuka kamera: ' + (e.message || e));
+    alert('Tidak bisa membuka kamera. ' + jPesanKamera(e));
   }
 }
 
@@ -983,6 +996,8 @@ function validFoto(file) {
   return file;
 }
 
+const jPesanGalatSendiri = (e) => e instanceof Error && e.name === 'Error' && !e.code && !e.statusCode && e.message ? e.message : '';
+
 async function simpanJurnal() {
   const form = $('#j-form');
   if (!form || !form.reportValidity()) return;
@@ -1052,7 +1067,8 @@ async function simpanJurnal() {
     $('#modal-mutasi-detail').classList.add('hidden');
     muatJurnal();
   } catch (e) {
-    alert('Gagal menyimpan jurnal: ' + (e.message || e));
+    console.error('Gagal menyimpan jurnal:', e);
+    alert(jPesanGalatSendiri(e) || 'Gagal menyimpan jurnal. Coba lagi atau hubungi admin.');
     btn.disabled = false; btn.textContent = 'Simpan';
   }
 }
@@ -1064,7 +1080,7 @@ async function aksiJurnal(aksi, id) {
   if (aksi === 'hapus') {
     if (!confirm('Hapus kegiatan ini?')) return;
     const { error } = await sb.from('jurnal_harian').delete().eq('id', item.id);
-    if (error) return alert('Gagal menghapus: ' + error.message);
+    if (error) { console.error('Gagal menghapus jurnal:', error); return alert('Gagal menghapus jurnal. Coba lagi atau hubungi admin.'); }
     if (item.bukti_path) await sb.storage.from(BUKTI_BUCKET).remove([item.bukti_path]);
     return muatJurnal();
   }
@@ -1072,7 +1088,7 @@ async function aksiJurnal(aksi, id) {
     try {
       const url = await jSignedUrl(item.bukti_path, 300);
       window.open(url, '_blank', 'noopener');
-    } catch (e) { alert('Gagal membuka bukti: ' + (e.message || e)); }
+    } catch (e) { console.error('Gagal membuka bukti jurnal:', e); alert('Gagal membuka bukti. Coba lagi.'); }
   }
 }
 
@@ -1212,7 +1228,8 @@ async function unduhJurnalPNG() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) {
-    alert('Gagal mengunduh gambar: ' + (e.message || e));
+    console.error('Gagal mengunduh gambar jurnal:', e);
+    alert('Gagal mengunduh gambar. Coba lagi.');
   } finally {
     klon.remove();
   }
@@ -1244,7 +1261,8 @@ async function unduhJurnalPDF() {
     }
     pdf.save(jNamaFile('pdf'));
   } catch (e) {
-    alert('Gagal mengunduh PDF: ' + (e.message || e));
+    console.error('Gagal mengunduh PDF jurnal:', e);
+    alert('Gagal mengunduh PDF. Coba lagi.');
   } finally {
     klon.remove();
   }
@@ -1295,5 +1313,3 @@ $('#j-tabel-body').onclick = (e) => {
   const b = e.target.closest('[data-j]');
   if (b) aksiJurnal(b.dataset.j, b.dataset.id);
 };
-addEventListener('hashchange', () => { if (location.hash === '#jurnal') muatJurnal(); });
-sb.auth.getSession().then(({ data }) => { if (data.session && location.hash === '#jurnal') muatJurnal(); });

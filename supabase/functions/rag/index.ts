@@ -9,17 +9,16 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-// Domain yang boleh memanggil function ini. Tambahkan domain produksi
-// (mis. https://admin-sdn-sukamahi-03.vercel.app) ke daftar di bawah.
+// Domain yang boleh memanggil function ini. Domain lokal sengaja tidak
+// dimasukkan ke produksi; bila perlu (mis. staging), isi secret
+// ALLOWED_ORIGINS dengan daftar origin dipisah koma.
 const ORIGIN_DIIZINKAN = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:3000',
-  'http://localhost:5000',
-  'http://127.0.0.1:5000',
   'https://admin-sdn-sukamahi-03.vercel.app',
   'https://admin-sdn-sukamahi-03-bdlh.vercel.app',
+  ...(Deno.env.get('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
 ];
 
 function cors(req: Request): Record<string, string> {
@@ -52,7 +51,10 @@ async function getEmbedding(text: string, taskType: 'RETRIEVAL_DOCUMENT' | 'RETR
     }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error?.message ?? `Embedding gagal (${res.status})`);
+  if (!res.ok) {
+    console.error('Embedding gagal:', res.status, data?.error?.message ?? data);
+    throw new Error('Embedding gagal');
+  }
   return data.embedding.values;
 }
 
@@ -104,7 +106,10 @@ async function handle(req: Request): Promise<Response> {
       .is('embedding', null)
       .limit(100);
 
-    if (error) return Response.json({ error: error.message }, { status: 500, headers });
+    if (error) {
+      console.error('Gagal memuat data mutasi untuk embedding:', error);
+      return Response.json({ error: 'Gagal memuat data mutasi.' }, { status: 500, headers });
+    }
 
     let count = 0;
     for (const record of records ?? []) {
@@ -142,7 +147,10 @@ async function handle(req: Request): Promise<Response> {
         .not('embedding', 'is', null)
         .limit(500);
 
-      if (selErr) return Response.json({ error: selErr.message }, { status: 500, headers });
+      if (selErr) {
+        console.error('Gagal memuat data mutasi untuk pencarian:', selErr);
+        return Response.json({ error: 'Gagal memuat data mutasi.' }, { status: 500, headers });
+      }
 
       const scored = (allRecords ?? [])
         .map(r => ({
@@ -232,6 +240,10 @@ async function handle(req: Request): Promise<Response> {
     });
 
     const llmData = await llmRes.json();
+    if (!llmRes.ok) {
+      console.error('Gemini error:', llmRes.status, llmData?.error?.message ?? llmData);
+      return Response.json({ error: 'Layanan AI sedang tidak dapat menjawab. Coba lagi nanti.' }, { status: 502, headers });
+    }
     const answer = llmData.candidates?.[0]?.content?.parts?.[0]?.text ?? 'Maaf, gagal menghasilkan jawaban.';
 
     const sources = results.slice(0, 3).map(({ embedding: _e, ...rest }) => rest);
@@ -245,8 +257,8 @@ Deno.serve(async (req) => {
   try {
     return await handle(req);
   } catch (e) {
-    console.error(e);
-    return Response.json({ error: e instanceof Error ? e.message : 'Kesalahan server' }, { status: 500, headers: cors(req) });
+    console.error('RAG error:', e);
+    return Response.json({ error: 'Terjadi kesalahan pada server. Coba lagi nanti.' }, { status: 500, headers: cors(req) });
   }
 });
 

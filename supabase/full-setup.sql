@@ -27,11 +27,11 @@ create table if not exists mutasi_masuk (
   id bigint generated always as identity primary key,
   no_surat text,
   tanggal_surat date default current_date,
-  nama_kepsek text default 'KASWIN KARTAWIJAYA, M.Pd',
-  nip_kepsek text default '19720506 199903 1 007',
+  nama_kepsek text default '',
+  nip_kepsek text default '',
   pangkat_gol text default 'Pembina Utama Muda / IVc',
   jabatan_kepsek text default 'Kepala Sekolah',
-  unit_kerja text default 'SDN Sukamahi 03, Kec. Cikarang Pusat',
+  unit_kerja text default 'Nama Sekolah, Kecamatan',
   nama_siswa text not null,
   ttl text,
   jenis_kelamin text,
@@ -52,8 +52,8 @@ create table if not exists mutasi_keluar (
   jenis_kelamin text,
   nisn text,
   kelas text,
-  asal_sekolah text default 'SDN SUKAMAHI 03',
-  alamat_sekolah text default 'Jl. Raya Sukamahi Kp. Cimahi Rt. 007/004 Ds. Sukamahi Kec. Cikarang Pusat Kab. Bekasi',
+  asal_sekolah text default 'Nama Sekolah',
+  alamat_sekolah text default 'Alamat sekolah',
   nama_ayah text,
   nama_ibu text,
   alamat_ortu text,
@@ -84,6 +84,9 @@ create table if not exists absensi (
 );
 alter table mutasi_masuk add column if not exists nisn text;
 alter table guru add column if not exists profil jsonb not null default '{}'::jsonb;
+alter table guru add column if not exists tmt date;
+alter table guru add column if not exists urutan_f2 integer;
+alter table guru add column if not exists ttd_path text;
 
 alter table tugas enable row level security;
 alter table guru enable row level security;
@@ -128,6 +131,8 @@ create index if not exists profiles_guru_id_idx on public.profiles (guru_id);
 alter table public.profiles enable row level security;
 drop policy if exists "profiles_select_own" on public.profiles;
 create policy "profiles_select_own" on public.profiles for select to authenticated using (auth.uid() = id);
+-- Buang policy kepsek baca-semua versi lama (dibatalkan oleh 008).
+drop policy if exists "profiles_select_kepsek" on public.profiles;
 -- Policy admin menyusul di bawah (pakai fungsi security definer, anti-rekursi).
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -179,9 +184,24 @@ create policy "dokumen_guru admin" on public.dokumen_guru for all to authenticat
 create policy "mutasi_masuk admin" on public.mutasi_masuk for all to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "mutasi_keluar admin" on public.mutasi_keluar for all to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "absensi admin" on public.absensi for all to authenticated using (public.is_admin()) with check (public.is_admin());
+-- Bucket privat dokumen-guru (maks 7 MB, hanya PDF/JPG/PNG).
+insert into storage.buckets (id, name, public) values ('dokumen-guru','dokumen-guru', false)
+  on conflict (id) do update set public = false;
+update storage.buckets set file_size_limit = 7340032,
+  allowed_mime_types = array['application/pdf','image/jpeg','image/png']
+  where id = 'dokumen-guru';
+
 create policy "dokumen admin baca" on storage.objects for select to authenticated using (bucket_id = 'dokumen-guru' and public.is_admin());
 create policy "dokumen admin tulis" on storage.objects for all to authenticated using (bucket_id = 'dokumen-guru' and public.is_admin()) with check (bucket_id = 'dokumen-guru' and public.is_admin());
 -- ttd-guru: baca untuk staf aktif (lihat 006), tulis hanya admin.
+insert into storage.buckets (id, name, public) values ('ttd-guru','ttd-guru', false)
+  on conflict (id) do update set public = false;
+update storage.buckets set file_size_limit = 2097152,
+  allowed_mime_types = array['image/png']
+  where id = 'ttd-guru';
+drop policy if exists "staf baca ttd" on storage.objects;
+create policy "staf baca ttd" on storage.objects for select to authenticated
+  using (bucket_id = 'ttd-guru' and public.am_active());
 create policy "ttd admin tulis" on storage.objects for all to authenticated using (bucket_id = 'ttd-guru' and public.is_admin()) with check (bucket_id = 'ttd-guru' and public.is_admin());
 
 -- Backfill admin awal: HANYA bila profil belum ada. Jangan promote ulang saat
@@ -223,6 +243,7 @@ begin
 end; $$;
 drop trigger if exists trg_profiles_wajib_taut on public.profiles;
 create trigger trg_profiles_wajib_taut before insert or update of role, is_active, guru_id on public.profiles for each row execute function public.wajib_taut_pegawai();
+drop policy if exists "jurnal_kepsek_select" on public.jurnal_harian;
 drop policy if exists "jurnal_admin_all" on public.jurnal_harian;
 create policy "jurnal_admin_all" on public.jurnal_harian for all to authenticated using (public.is_admin()) with check (public.is_admin());
 -- ("guru baca aktif" sudah dibuat di bagian 2c — jangan dibuat ulang di sini.)
@@ -333,11 +354,18 @@ create table if not exists public.siswa (
   no_hp_ortu text,
   nama_ayah text,
   nama_ibu text,
+  pekerjaan_ortu text check (pekerjaan_ortu is null or pekerjaan_ortu in ('PNS','Buruh','Pegawai Swasta','Wiraswasta','Lain-lain')),
   kelas_id bigint not null references public.kelas(id) on delete restrict,
   status text not null default 'aktif' check (status in ('aktif','pindah','lulus')),
   dibuat timestamptz not null default now(),
   diperbarui timestamptz not null default now()
 );
+
+-- Untuk database yang sudah pernah dibuat sebelum kolom pekerjaan orang tua ada
+alter table public.siswa add column if not exists pekerjaan_ortu text;
+alter table public.siswa drop constraint if exists siswa_pekerjaan_ortu_check;
+alter table public.siswa add constraint siswa_pekerjaan_ortu_check
+  check (pekerjaan_ortu is null or pekerjaan_ortu in ('PNS','Buruh','Pegawai Swasta','Wiraswasta','Lain-lain'));
 
 create unique index if not exists siswa_nisn_uq
   on public.siswa (nisn) where nisn is not null and trim(nisn) <> '';
@@ -354,6 +382,10 @@ create table if not exists public.absensi_siswa (
   unique (tanggal, siswa_id)
 );
 create index if not exists idx_absensi_siswa_kelas_tgl on public.absensi_siswa (kelas_id, tanggal);
+
+-- Pastikan constraint status juga benar untuk tabel yang dibuat versi lama (015).
+alter table public.absensi_siswa drop constraint if exists absensi_siswa_status_check;
+alter table public.absensi_siswa add constraint absensi_siswa_status_check check (status in ('H','S','I','A'));
 
 create table if not exists public.setelan (
   kunci text primary key,
@@ -380,6 +412,291 @@ create trigger trg_kelas_diperbarui before update on public.kelas
 drop trigger if exists trg_siswa_diperbarui on public.siswa;
 create trigger trg_siswa_diperbarui before update on public.siswa
   for each row execute function public.set_diperbarui();
+
+-- Laporan bulanan Daftar 1 (F1/F2/F3), disimpan per bulan, admin saja
+create table if not exists public.laporan_bulanan (
+  id bigint generated always as identity primary key,
+  format text not null default 'F1' check (format in ('F1','F2','F3')),
+  bulan int not null check (bulan between 1 and 12),
+  tahun int not null check (tahun between 2000 and 2100),
+  data jsonb not null default '{}'::jsonb,
+  dibuat_oleh uuid default auth.uid() references auth.users(id) on delete set null,
+  dibuat timestamptz not null default now(),
+  diperbarui timestamptz not null default now(),
+  unique (format, bulan, tahun)
+);
+create index if not exists laporan_bulanan_periode_idx
+  on public.laporan_bulanan (format, tahun desc, bulan desc);
+
+alter table public.laporan_bulanan enable row level security;
+drop policy if exists "laporan admin" on public.laporan_bulanan;
+create policy "laporan admin" on public.laporan_bulanan for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop trigger if exists trg_laporan_bulanan_diperbarui on public.laporan_bulanan;
+create trigger trg_laporan_bulanan_diperbarui before update on public.laporan_bulanan
+  for each row execute function public.set_diperbarui();
+
+-- Identitas sekolah untuk menu Identitas Sekolah dan data F1 / TTD
+create table if not exists public.identitas_sekolah (
+  id bigint generated by default as identity primary key,
+  npsn text not null default '',
+  nss text not null default '',
+  nama_sekolah text not null default '',
+  status_sekolah text not null default '',
+  akreditasi text not null default '',
+  yayasan text not null default '',
+  izin_operasional text not null default '',
+  tahun_berdiri text not null default '',
+  alamat text not null default '',
+  telepon text not null default '',
+  desa text not null default '',
+  kecamatan text not null default '',
+  kabupaten text not null default '',
+  provinsi text not null default '',
+  email text not null default '',
+  kepsek_nama text not null default '',
+  kepsek_nip text not null default '',
+  pengawas_nama text not null default '',
+  pengawas_nip text not null default '',
+  kop_surat_path text,
+  diperbarui_oleh uuid default auth.uid() references auth.users(id) on delete set null,
+  diperbarui timestamptz not null default now()
+);
+
+alter table public.identitas_sekolah
+  add column if not exists kop_surat_path text;
+
+alter table public.identitas_sekolah
+  alter column id set generated by default;
+alter table public.identitas_sekolah
+  drop constraint if exists identitas_sekolah_satu_baris;
+alter table public.identitas_sekolah
+  add constraint identitas_sekolah_satu_baris check (id = 1);
+
+create or replace function public.set_diperbarui_identitas() returns trigger
+language plpgsql as $$
+begin
+  new.diperbarui := now();
+  new.diperbarui_oleh := auth.uid();
+  return new;
+end $$;
+
+drop trigger if exists trg_identitas_sekolah_diperbarui on public.identitas_sekolah;
+create trigger trg_identitas_sekolah_diperbarui
+  before update on public.identitas_sekolah
+  for each row execute function public.set_diperbarui_identitas();
+
+insert into public.identitas_sekolah (
+  id, npsn, nss, nama_sekolah, status_sekolah, akreditasi, yayasan,
+  izin_operasional, tahun_berdiri, alamat, telepon, desa, kecamatan,
+  kabupaten, provinsi, email, kepsek_nama, kepsek_nip,
+  pengawas_nama, pengawas_nip
+)
+select 1,
+  '00000000', '00000000000000', 'Nama Sekolah', 'NEGERI',
+  'A', '-', '-', '1900',
+  'Alamat sekolah', '000000000000', 'Nama Desa',
+  'Nama Kecamatan', 'Nama Kabupaten', 'Nama Provinsi', 'sekolah@contoh.id',
+  'Nama Kepala Sekolah, S.Pd', '000000000000000000',
+  'Nama Pengawas, S.Pd', '000000000000000000'
+where not exists (select 1 from public.identitas_sekolah where id = 1);
+
+alter table public.identitas_sekolah enable row level security;
+drop policy if exists "identitas_sekolah baca aktif" on public.identitas_sekolah;
+create policy "identitas_sekolah baca aktif" on public.identitas_sekolah
+  for select to authenticated using (public.am_active());
+drop policy if exists "identitas_sekolah admin tulis" on public.identitas_sekolah;
+create policy "identitas_sekolah admin tulis" on public.identitas_sekolah
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'kop-surat',
+  'kop-surat',
+  false,
+  1048576,
+  array['image/png', 'image/jpeg']
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- Kop surat bersifat privat: baca untuk staf aktif (URL bertanda tangan),
+-- tulis hanya admin.
+drop policy if exists "kop surat baca aktif" on storage.objects;
+create policy "kop surat baca aktif" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'kop-surat' and public.am_active());
+drop policy if exists "kop surat admin tulis" on storage.objects;
+create policy "kop surat admin tulis" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'kop-surat' and public.is_admin())
+  with check (bucket_id = 'kop-surat' and public.is_admin());
+
+-- Data barang untuk Format F3; daftar awal/isi dikelola lewat menu Data Barang.
+create table if not exists public.f3_barang (
+  id bigint generated always as identity primary key,
+  kelompok text not null,
+  nama text not null,
+  satuan text not null default '',
+  luas text not null default '',
+  status_shm text not null default '',
+  status_akte text not null default '',
+  harga text not null default '',
+  jumlah integer not null default 0 check (jumlah >= 0),
+  baik integer not null default 0 check (baik >= 0),
+  sedang integer not null default 0 check (sedang >= 0),
+  rusak integer not null default 0 check (rusak >= 0),
+  urutan integer not null default 0,
+  aktif boolean not null default true,
+  dibuat timestamptz not null default now(),
+  diperbarui timestamptz not null default now()
+);
+create unique index if not exists f3_barang_kelompok_nama_idx
+  on public.f3_barang (kelompok, nama);
+
+alter table public.f3_barang enable row level security;
+drop policy if exists "f3_barang baca aktif" on public.f3_barang;
+create policy "f3_barang baca aktif" on public.f3_barang
+  for select to authenticated using (public.am_active());
+drop policy if exists "f3_barang admin tulis" on public.f3_barang;
+create policy "f3_barang admin tulis" on public.f3_barang
+  for all to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+create or replace function public.set_diperbarui_f3_barang()
+returns trigger language plpgsql as $$
+begin
+  new.diperbarui := now();
+  return new;
+end $$;
+drop trigger if exists trg_f3_barang_diperbarui on public.f3_barang;
+create trigger trg_f3_barang_diperbarui
+  before update on public.f3_barang
+  for each row execute function public.set_diperbarui_f3_barang();
+
+alter table public.f3_barang drop column if exists status_tidak;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'f3_barang_kelompok_check'
+      and conrelid = 'public.f3_barang'::regclass
+  ) then
+    alter table public.f3_barang add constraint f3_barang_kelompok_check
+      check (kelompok in ('Tanah','Bangunan','Sarana','Buku','Alat Peraga',
+        'Alat Elektronik','Alat PIOK','Alat PJK','Alat BHS Inggris','Alat PAI'));
+  end if;
+end $$;
+
+-- ===== 021 + 022: DATA AWAL F3 (Format 3 SD, idempoten) =====
+-- Nonaktifkan nama lama yang tidak ada di referensi Format 3 SD.
+update public.f3_barang set aktif = false
+ where (kelompok, nama) in (
+   ('Alat BHS Inggris','ALAT PERAGA BHS INGGRIS'),
+   ('Alat PAI','ALAT PERAGA IPA'),
+   ('Alat PAI','ALAT PERAGA IPS'),
+   ('Alat PAI','ALAT PERAGA PAKAIAN ALAM'),
+   ('Alat PIOK','Alat Peraga PIOK'),
+   ('Alat PIOK','Alat Peraga PIOK (Bola Sepak)'),
+   ('Alat PJK','Alat Peraga PJK'),
+   ('Alat PJK','Alat Peraga PJK (Matras)'),
+   ('Alat PJK','Alat Peraga PJK (Sarana Air Bersih)'),
+   ('Alat PJK','ALAT PERAGA PEMBELAJARAN IPA'),
+   ('Alat PJK','KIT IPS'),
+   ('Bangunan','Ruang Dinas Kep. Sek'),
+   ('Bangunan','Ruang Dinas Guru'),
+   ('Bangunan','Ruang Dinas Penjaga'),
+   ('Bangunan','Ruang Kelas'),
+   ('Bangunan','Ruang Perpustakaan'),
+   ('Bangunan','Ruang Lab')
+ );
+
+insert into public.f3_barang
+  (kelompok,nama,satuan,luas,status_shm,status_akte,harga,jumlah,baik,sedang,rusak,urutan,aktif)
+values
+  ('Tanah','Pemerintah / Kas Desa / Hibah','m²','-','-','-','-',0,0,0,0,1,true),
+  ('Tanah','Yayasan','m²','-','-','-','-',0,0,0,0,2,true),
+  ('Tanah','Perorangan','m²','1265 m²','-','HIBAH','-',0,0,0,0,3,true)
+on conflict (kelompok,nama) do update set
+  satuan      = excluded.satuan,
+  luas        = excluded.luas,
+  status_shm  = excluded.status_shm,
+  status_akte = excluded.status_akte,
+  harga       = excluded.harga,
+  jumlah      = excluded.jumlah,
+  baik        = excluded.baik,
+  sedang      = excluded.sedang,
+  rusak       = excluded.rusak,
+  urutan      = excluded.urutan,
+  aktif       = true;
+
+insert into public.f3_barang
+  (kelompok,nama,satuan,jumlah,baik,sedang,rusak,urutan,aktif)
+values
+  -- Bangunan
+  ('Bangunan','Unit Bangunan','unit',3,2,1,0,1,true),
+  ('Bangunan','Ruang Belajar','ruang',9,6,3,0,2,true),
+  ('Bangunan','Rumah Dinas Kep. Sek','ruang',0,0,0,0,3,true),
+  ('Bangunan','Rumah Dinas Guru','ruang',0,0,0,0,4,true),
+  ('Bangunan','Rumah Dinas Penjaga','ruang',0,0,0,0,5,true),
+  ('Bangunan','Ruang Guru','ruang',1,0,1,0,6,true),
+  ('Bangunan','Ruang Kepsek','ruang',1,0,1,0,7,true),
+  ('Bangunan','Ruang Perpus','ruang',1,0,1,0,8,true),
+  ('Bangunan','Ruang Lab.','ruang',0,0,0,0,9,true),
+  ('Bangunan','Ruang Kamar Mandi','ruang',4,0,2,0,10,true),
+  -- Sarana
+  ('Sarana','Bangku','',3,3,0,0,1,true),
+  ('Sarana','Kursi Siswa','',352,307,23,22,2,true),
+  ('Sarana','Meja Siswa','',360,310,31,19,3,true),
+  ('Sarana','Lemari','',14,6,5,3,4,true),
+  ('Sarana','Meja Guru','',27,20,4,3,5,true),
+  ('Sarana','Kursi Guru','',17,11,4,2,6,true),
+  ('Sarana','Papan Tulis','',9,6,3,0,7,true),
+  ('Sarana','Kursi Tamu','',1,1,0,0,8,true),
+  -- Buku
+  ('Buku','Buku Perpustakaan','buku',300,30,85,63,1,true),
+  ('Buku','Judul Buku Perpustakaan','judul',175,95,58,22,2,true),
+  -- Alat Peraga (penunjang)
+  ('Alat Peraga','Komputer','unit',15,15,0,0,1,true),
+  ('Alat Peraga','Note Book','unit',15,15,0,0,2,true),
+  ('Alat Peraga','Printer','unit',6,4,0,2,3,true),
+  ('Alat Peraga','Lap Top','unit',8,7,0,1,4,true),
+  -- Alat PIOK
+  ('Alat PIOK','Bola Sepak','buah',5,2,2,1,2,true),
+  ('Alat PIOK','Bola Voly','buah',5,3,2,0,3,true),
+  ('Alat PIOK','Bola Basket','buah',2,0,2,0,4,true),
+  ('Alat PIOK','Bola Kasti','buah',10,0,6,4,5,true),
+  ('Alat PIOK','Net','set',1,0,0,1,6,true),
+  ('Alat PIOK','Lap. Tenis Meja','set',1,0,1,0,7,true),
+  ('Alat PIOK','ALAT PERAGA PJOK','set',0,0,0,0,8,true),
+  -- Alat PJK
+  ('Alat PJK','Sound System','unit',1,1,0,0,5,true),
+  ('Alat PJK','Matras','buah',2,0,2,0,4,true),
+  ('Alat PJK','Sarana Air Bersih','unit',14,14,0,0,6,true),
+  -- Alat BHS Inggris
+  ('Alat BHS Inggris','ALAT PERAGA BHS. INGGRIS','set',0,0,0,0,1,true),
+  -- Alat PAI
+  ('Alat PAI','IPA','set',2,0,0,2,1,true),
+  ('Alat PAI','Media PAIKEM IPS (Kelas Rendah & Tinggi)','set',1,0,0,1,2,true),
+  ('Alat PAI','ALAT PERAGA PEMBELAJARAN MATEMATIKA','set',1,0,0,1,3,true),
+  ('Alat PAI','ALAT PERAGA PEMBELAJARAN IPA','set',1,0,0,1,4,true),
+  ('Alat PAI','KIT IPS GEJALA ALAM DAN BENTANG ALAM','set',1,0,0,1,5,true),
+  ('Alat PAI','ALAT PERAGA BHS. INDONESIA','set',2,0,0,2,6,true),
+  ('Alat PAI','ALAT PERAGA SBK','set',0,0,0,0,7,true)
+on conflict (kelompok,nama) do update set
+  jumlah  = excluded.jumlah,
+  baik    = excluded.baik,
+  sedang  = excluded.sedang,
+  rusak   = excluded.rusak,
+  urutan  = excluded.urutan,
+  aktif   = true;
 
 -- ---------------------------------------------------------------------------
 -- 2. Seed (idempoten)
@@ -484,11 +801,16 @@ create policy "siswa admin tulis" on public.siswa for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 
 -- absensi_siswa: admin semua; guru hanya rombel binaan + siswa benar-benar di rombel itu.
+-- Tanggal masa depan ditolak untuk semua role (batas = tanggal hari ini WIB).
 drop policy if exists "absensi_siswa admin" on public.absensi_siswa;
 drop policy if exists "absensi_siswa guru baca" on public.absensi_siswa;
 drop policy if exists "absensi_siswa guru tulis" on public.absensi_siswa;
 create policy "absensi_siswa admin" on public.absensi_siswa for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
+  using (public.is_admin())
+  with check (
+    public.is_admin()
+    and tanggal <= ((now() at time zone 'Asia/Jakarta')::date)
+  );
 create policy "absensi_siswa guru baca" on public.absensi_siswa for select to authenticated
   using (kelas_id in (select public.kelas_wali_saya()));
 create policy "absensi_siswa guru tulis" on public.absensi_siswa for all to authenticated
@@ -496,4 +818,101 @@ create policy "absensi_siswa guru tulis" on public.absensi_siswa for all to auth
   with check (
     kelas_id in (select public.kelas_wali_saya())
     and public.siswa_di_kelas(siswa_id, kelas_id)
+    and tanggal <= ((now() at time zone 'Asia/Jakarta')::date)
   );
+
+-- ===========================================================================
+-- OBJEK MIGRASI TAMBAHAN (disamakan dengan supabase/migrations/001, 010)
+-- ===========================================================================
+
+-- ===== 001: EMBEDDING VEKTOR UNTUK RAG (pgvector) =====
+create extension if not exists vector;
+
+alter table public.mutasi_masuk add column if not exists embedding vector(1536);
+alter table public.mutasi_keluar add column if not exists embedding vector(1536);
+
+create index if not exists mutasi_masuk_embedding_idx
+  on public.mutasi_masuk using hnsw (embedding vector_cosine_ops);
+create index if not exists mutasi_keluar_embedding_idx
+  on public.mutasi_keluar using hnsw (embedding vector_cosine_ops);
+
+create or replace function public.match_mutasi(
+  query_embedding vector(1536),
+  match_table text,
+  match_threshold float default 0.7,
+  match_count int default 5
+)
+returns setof record
+language plpgsql
+as $$
+declare
+  result record;
+  sql text;
+begin
+  -- Validasi nama tabel agar aman dari SQL injection
+  if match_table not in ('mutasi_masuk', 'mutasi_keluar') then
+    raise exception 'Invalid table name: %', match_table;
+  end if;
+
+  sql := format(
+    'SELECT *, 1 - (embedding <=> $1) AS similarity
+     FROM %I
+     WHERE embedding IS NOT NULL
+       AND 1 - (embedding <=> $1) > $2
+     ORDER BY embedding <=> $1
+     LIMIT $3',
+    match_table
+  );
+
+  for result in execute sql using query_embedding, match_threshold, match_count loop
+    return next result;
+  end loop;
+end;
+$$;
+
+grant execute on function public.match_mutasi(vector, text, float, int) to authenticated;
+
+-- ===== 010: CACHE & ANTREAN GEOCODING (khusus service_role) =====
+create table if not exists public.nominatim_geocode_cache (
+  cache_key text primary key check (length(cache_key) = 64),
+  address text not null,
+  fetched_at timestamptz not null default now()
+);
+
+alter table public.nominatim_geocode_cache enable row level security;
+revoke all on public.nominatim_geocode_cache from anon, authenticated;
+grant select, insert, update on public.nominatim_geocode_cache to service_role;
+
+create table if not exists public.nominatim_rate_limit (
+  singleton boolean primary key default true check (singleton),
+  next_request_at timestamptz not null default now()
+);
+
+alter table public.nominatim_rate_limit enable row level security;
+revoke all on public.nominatim_rate_limit from anon, authenticated;
+grant select, insert, update on public.nominatim_rate_limit to service_role;
+
+create or replace function public.nominatim_reserve_request_slot()
+returns timestamptz
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  reserved_at timestamptz;
+begin
+  insert into public.nominatim_rate_limit (singleton, next_request_at)
+  values (true, clock_timestamp())
+  on conflict (singleton) do nothing;
+
+  update public.nominatim_rate_limit
+  set next_request_at = greatest(next_request_at, clock_timestamp()) + interval '1.1 seconds'
+  where singleton = true
+  returning next_request_at - interval '1.1 seconds' into reserved_at;
+
+  return reserved_at;
+end;
+$$;
+
+revoke all on function public.nominatim_reserve_request_slot() from public, anon, authenticated;
+grant execute on function public.nominatim_reserve_request_slot() to service_role;

@@ -1,12 +1,15 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+// Domain yang boleh memanggil function ini. Domain lokal sengaja tidak
+// dimasukkan ke produksi; bila perlu (mis. staging), isi secret
+// ALLOWED_ORIGINS dengan daftar origin dipisah koma.
 const ORIGIN_DIIZINKAN = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:3000',
   'https://admin-sdn-sukamahi-03.vercel.app',
   'https://admin-sdn-sukamahi-03-bdlh.vercel.app',
+  ...(Deno.env.get('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
 ];
 
 function getCorsHeaders(req: Request): Record<string, string> {

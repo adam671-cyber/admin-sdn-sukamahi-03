@@ -8,6 +8,8 @@ const FIELD = [
   { k: 'nama', label: 'Nama lengkap', col: true, req: true },
   { k: 'nip', label: 'NIP', col: true },
   { k: 'jabatan', label: 'Jabatan', col: true, type: 'select', opts: ['Kepala Sekolah', 'Guru Kelas', 'Guru Mapel', 'Operator', 'Kebersihan'] },
+  { k: 'tmt', label: 'TMT pertama bekerja', col: true, type: 'date' },
+  { k: 'urutan_f2', label: 'Urutan pada F2', col: true, type: 'number' },
   { k: 'nuptk', label: 'NUPTK' },
   { k: 'jk', label: 'Jenis kelamin', type: 'select', opts: ['Laki-laki', 'Perempuan'] },
   { k: 'tempat_lahir', label: 'Tempat lahir' },
@@ -15,6 +17,14 @@ const FIELD = [
   { k: 'status', label: 'Status kepegawaian', type: 'select', opts: ['PNS', 'PPPK', 'PPPK PW', 'Honorer', 'OUTSOURCING'] },
   { k: 'pangkat', label: 'Pangkat / Golongan' },
   { k: 'pendidikan', label: 'Pendidikan terakhir' },
+  { k: 'agama', label: 'Agama', type: 'select', opts: ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu'] },
+  { k: 'status_perkawinan', label: 'Status perkawinan', type: 'select', opts: ['KAWIN', 'BELUM KAWIN', 'CERAI HIDUP', 'CERAI MATI'] },
+  { k: 'jumlah_anak', label: 'Jumlah anak', type: 'number' },
+  { k: 'program', label: 'Program ijazah' },
+  { k: 'jurusan', label: 'Jurusan ijazah' },
+  { k: 'tahun_lulus', label: 'Tahun lulus', type: 'number' },
+  { k: 'tugas_mengajar', label: 'Tugas mengajar / kelas' },
+  { k: 'jam_minggu', label: 'Jam per minggu', type: 'number' },
   { k: 'hp', label: 'No. HP', type: 'tel' },
   { k: 'email', label: 'Email', type: 'email' },
   { k: 'email_belajar', label: 'Email belajar.id', type: 'email' },
@@ -35,7 +45,7 @@ const hasilCari = () => {
 
 async function muatDaftar() {
   const { data, error } = await sb.from('guru').select('*').order('nama');
-  if (error) return alert('Gagal memuat data guru: ' + error.message);
+  if (error) { console.error('Gagal memuat data guru:', error); return alert('Gagal memuat data guru. Coba lagi atau hubungi admin.'); }
   daftar = data || [];
   await Promise.all(daftar.map(async (g) => {
     if (!g.ttd_path) { g.ttd_url = ''; return; }
@@ -72,7 +82,8 @@ async function simpanTtdGuru() {
     if (e2) throw e2;
     await muatDaftar();
   } catch (e) {
-    alert('Gagal mengunggah tanda tangan: ' + (e.message || e));
+    console.error('Gagal mengunggah tanda tangan:', e);
+    alert('Gagal mengunggah tanda tangan. Coba lagi atau hubungi admin.');
     btn.disabled = false; btn.textContent = 'Upload TTD';
   }
 }
@@ -86,7 +97,8 @@ async function hapusTtdGuru() {
     if (error) throw error;
     await muatDaftar();
   } catch (e) {
-    alert('Gagal menghapus tanda tangan: ' + (e.message || e));
+    console.error('Gagal menghapus tanda tangan:', e);
+    alert('Gagal menghapus tanda tangan. Coba lagi atau hubungi admin.');
   }
 }
 
@@ -216,7 +228,7 @@ $('#g-panel').onclick = async (e) => {
   else if (id === 'g-ttd-hapus') hapusTtdGuru();
   else if (id === 'g-hapus' && confirm('Hapus data ' + aktif.nama + ' beserta semua dokumennya?')) {
     const { error: errGuru } = await sb.from('guru').delete().eq('id', aktif.id);
-    if (errGuru) return alert('Gagal menghapus guru: ' + errGuru.message);
+    if (errGuru) { console.error('Gagal menghapus guru:', errGuru); return alert('Gagal menghapus guru. Coba lagi atau hubungi admin.'); }
     const { data: dok } = await sb.from('dokumen_guru').select('path').eq('guru_id', aktif.id);
     if (dok && dok.length) {
       const { error: errStor } = await sb.storage.from(BUCKET).remove(dok.map(x => x.path));
@@ -238,7 +250,7 @@ $('#g-panel').addEventListener('submit', async (e) => {
   const { data, error } = await (aktif
     ? sb.from('guru').update(row).eq('id', aktif.id).select().single()
     : sb.from('guru').insert(row).select().single());
-  if (error) return alert('Gagal menyimpan: ' + error.message);
+  if (error) { console.error('Gagal menyimpan data guru:', error); return alert('Gagal menyimpan data guru. Coba lagi atau hubungi admin.'); }
   aktif = data; mode = 'preview'; await muatDaftar(); loadGuru();
 });
 

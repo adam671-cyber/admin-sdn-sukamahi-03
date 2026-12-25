@@ -10,7 +10,27 @@ create table if not exists guru (
   nama text not null,
   nip text,
   jabatan text,
+  tmt date,
+  urutan_f2 integer,
   profil jsonb not null default '{}'::jsonb   -- kolom custom (pangkat, status, dsb.)
+);
+create table if not exists f3_barang (
+  id bigint generated always as identity primary key,
+  kelompok text not null,
+  nama text not null,
+  satuan text not null default '',
+  luas text not null default '',
+  status_shm text not null default '',
+  status_akte text not null default '',
+  harga text not null default '',
+  jumlah integer not null default 0,
+  baik integer not null default 0,
+  sedang integer not null default 0,
+  rusak integer not null default 0,
+  urutan integer not null default 0,
+  aktif boolean not null default true,
+  dibuat timestamptz not null default now(),
+  diperbarui timestamptz not null default now()
 );
 alter table tugas enable row level security;
 alter table guru  enable row level security;
@@ -46,9 +66,9 @@ alter table dokumen_guru enable row level security;
 drop policy if exists "staf dokumen_guru" on dokumen_guru;
 -- Policy akses: lihat catatan di atas (baca = staf aktif, tulis = admin).
 -- Dibuat oleh full-setup.sql bagian 2c / migrasi 012.
--- Bucket privat dokumen-guru (buat sekali di Dashboard > Storage bila belum ada):
--- insert into storage.buckets (id, name, public) values ('dokumen-guru','dokumen-guru', false)
---   on conflict (id) do nothing;
+-- Bucket privat dokumen-guru (idempoten; aman bila bucket sudah ada).
+insert into storage.buckets (id, name, public) values ('dokumen-guru','dokumen-guru', false)
+  on conflict (id) do update set public = false;
 -- Pertahanan sisi server (tidak bisa dilewati via console browser): maks 7 MB, hanya PDF/JPG/PNG
 update storage.buckets set file_size_limit = 7340032,
   allowed_mime_types = array['application/pdf','image/jpeg','image/png']
@@ -62,11 +82,11 @@ create table if not exists mutasi_masuk (
   id bigint generated always as identity primary key,
   no_surat text,
   tanggal_surat date default current_date,
-  nama_kepsek text default 'KASWIN KARTAWIJAYA, M.Pd',
-  nip_kepsek text default '19720506 199903 1 007',
+  nama_kepsek text default '',
+  nip_kepsek text default '',
   pangkat_gol text default 'Pembina Utama Muda / IVc',
   jabatan_kepsek text default 'Kepala Sekolah',
-  unit_kerja text default 'SDN Sukamahi 03, Kec. Cikarang Pusat',
+  unit_kerja text default 'Nama Sekolah, Kecamatan',
   nama_siswa text not null,
   ttl text,
   jenis_kelamin text,
@@ -91,8 +111,8 @@ create table if not exists mutasi_keluar (
   jenis_kelamin text,
   nisn text,
   kelas text,
-  asal_sekolah text default 'SDN SUKAMAHI 03',
-  alamat_sekolah text default 'Jl. Raya Sukamahi Kp. Cimahi Rt. 007/004 Ds. Sukamahi Kec. Cikarang Pusat Kab. Bekasi',
+  asal_sekolah text default 'Nama Sekolah',
+  alamat_sekolah text default 'Alamat sekolah',
   nama_ayah text,
   nama_ibu text,
   alamat_ortu text,

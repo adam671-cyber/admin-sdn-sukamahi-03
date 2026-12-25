@@ -19,17 +19,16 @@ Aturan:
 - Jangan membuat keputusan administrasi atas nama sekolah, hanya memberi saran.
 - Jangan gunakan format markdown seperti tanda bintang atau pagar; tulis teks biasa.`;
 
-// Domain yang boleh memanggil function ini. Tambahkan domain produksi
-// (mis. https://admin-sdn-sukamahi-03.vercel.app) ke daftar di bawah.
+// Domain yang boleh memanggil function ini. Domain lokal sengaja tidak
+// dimasukkan ke produksi; bila perlu (mis. staging), isi secret
+// ALLOWED_ORIGINS dengan daftar origin dipisah koma.
 const ORIGIN_DIIZINKAN = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:3000',
-  'http://localhost:5000',
-  'http://127.0.0.1:5000',
   'https://admin-sdn-sukamahi-03.vercel.app',
   'https://admin-sdn-sukamahi-03-bdlh.vercel.app',
+  ...(Deno.env.get('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
 ];
 
 function cors(req: Request): Record<string, string> {
@@ -53,10 +52,10 @@ Deno.serve(async (req) => {
   const { data: { user } } = await sbAuth.auth.getUser();
   if (!user) return Response.json({ error: 'Belum login' }, { status: 401, headers });
 
-  // Validasi profil: hanya akun aktif dan terdaftar yang boleh memakai agen
+  // Validasi profil: hanya admin aktif dan terdaftar sebagai staf yang boleh memakai agen
   const { data: profil } = await sbAuth.from('profiles').select('id,role,is_active').eq('id', user.id).maybeSingle();
-  if (!profil || !profil.is_active) {
-    return Response.json({ error: 'Akun belum aktif atau tidak memiliki akses.' }, { status: 403, headers });
+  if (!profil || !profil.is_active || profil.role !== 'admin') {
+    return Response.json({ error: 'Hanya admin aktif yang dapat memakai fitur ini.' }, { status: 403, headers });
   }
 
   const { data: staf } = await sbAuth.from('staf').select('user_id').eq('user_id', user.id).maybeSingle();
@@ -172,6 +171,9 @@ ${konteks}
     })
   });
   const j = await r.json();
-  if (!r.ok) return Response.json({ reply: 'Agen error: ' + (j.error?.message ?? r.status) }, { headers });
+  if (!r.ok) {
+    console.error('Gemini error:', r.status, j?.error?.message ?? j);
+    return Response.json({ error: 'Maaf, agen sedang tidak dapat menjawab. Coba lagi nanti.' }, { status: 502, headers });
+  }
   return Response.json({ reply: j.candidates?.[0]?.content?.parts?.[0]?.text ?? 'Maaf, agen tidak merespons.' }, { headers });
 });

@@ -18,6 +18,7 @@ const adalahAdmin = () => peran() === 'admin';
 // Absensi siswa: admin + guru (rombel binaan dibatasi RLS). Pegawai/kepsek tidak.
 const bolehAbsensiSiswa = () => adalahAdmin() || peran() === 'guru';
 
+
 /* ---------- SheetJS (library Excel) bersama ----------
    Dimuat dari vendor/ (di-host sendiri + SRI di index.html). Bila tag utama gagal,
    muatXlsx() memuat ulang on-demand saat fitur Excel dipakai. Dipakai mutasi.js, siswa.js, dll. */
@@ -37,7 +38,10 @@ function muatXlsx() {
   });
   return xlsxJanji;
 }
-const galatXlsx = (e) => 'Library Excel belum termuat: ' + ((e && e.message) || e) + '. Muat ulang halaman lalu coba lagi.';
+const galatXlsx = (e) => {
+  console.error('Library Excel belum termuat:', e);
+  return 'Library Excel belum termuat. Muat ulang halaman lalu coba lagi.';
+};
 
 /* Keluar yang tidak bisa nyangkut: signOut boleh gagal, tapi
    sesi lokal tetap dibersihkan dan halaman tetap pindah. */
@@ -86,6 +90,11 @@ function terapkanRole() {
   // Portal Pembelajaran: untuk admin, pegawai, dan guru
   const bolehPortal = adalahAdmin() || peran() === 'pegawai' || peran() === 'guru';
   if (navPortal) navPortal.classList.toggle('hidden', !bolehPortal);
+  // Menu "Daftar 1" (F1/F2/F3) hanya untuk admin.
+  const grupDaftar1 = document.getElementById('grup-daftar1');
+  if (grupDaftar1) grupDaftar1.classList.toggle('hidden', !adalahAdmin());
+  const bnDaftar1 = document.getElementById('bn-grup-daftar1');
+  if (bnDaftar1) bnDaftar1.classList.toggle('hidden', !adalahAdmin());
   // Kartu "Database siswa" di dashboard hanya untuk admin.
   const kartuSiswa = $('#kartu-siswa');
   if (kartuSiswa) kartuSiswa.classList.toggle('hidden', !adalahAdmin());
@@ -97,7 +106,7 @@ function terapkanRole() {
   // Role terbatas (guru/pegawai/kepsek): sembunyikan semua tombol grup di bottom nav (HP).
   // Guru memakai item flat "Absensi Siswa" alih-alih grup "Data Siswa".
   document.querySelectorAll('#bottomnav .bn-item[data-grup]').forEach((b) => b.classList.add('hidden'));
-  ['grup-guru', 'grup-mutasi'].forEach((id) => { const g = document.getElementById(id); if (g) g.classList.add('hidden'); });
+  ['grup-guru', 'grup-mutasi', 'grup-daftar1'].forEach((id) => { const g = document.getElementById(id); if (g) g.classList.add('hidden'); });
   // Grup "Data Siswa" (sidebar) hanya untuk admin; guru memakai item flat.
   const gSiswa = document.getElementById('grup-siswa');
   if (gSiswa) gSiswa.classList.toggle('hidden', !(adalahAdmin() && bolehAbsensiSiswa()));
@@ -187,6 +196,11 @@ $('#btn-grup-siswa').onclick = () => {
   else setGrup('grup-siswa', $('#grup-siswa').dataset.open !== 'true');
 };
 
+$('#btn-grup-daftar1').onclick = () => {
+  if (document.body.dataset.side !== 'open') { sideToggle(true); setGrup('grup-daftar1', true); }
+  else setGrup('grup-daftar1', $('#grup-daftar1').dataset.open !== 'true');
+};
+
 /* ---------- Bottom sheet sub-menu (HP) ---------- */
 const BN_SHEET = {
   siswa: { judul: 'Data Siswa', items: [
@@ -198,6 +212,12 @@ const BN_SHEET = {
   mutasi: { judul: 'Mutasi', items: [
     { nav: 'mutasi-masuk', label: 'Mutasi Masuk', ikon: 'M20 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2M4 8l4 4 4-4M8 4v8' },
     { nav: 'mutasi-keluar', label: 'Mutasi Keluar', ikon: 'M4 7V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v2M16 16l-4 4-4-4M12 12V4' } ] },
+  daftar1: { judul: 'Daftar 1', items: [
+    { nav: 'identitas-sekolah', label: 'Identitas Sekolah', admin: true, ikon: 'M3 21h18M5 21V5l7-3 7 3v16M9 9h6M9 13h6M9 17h6' },
+    { nav: 'data-barang', label: 'Data Barang', admin: true, ikon: 'M4 7l8-4 8 4-8 4zM4 7v10l8 4 8-4V7M12 11v10' },
+    { nav: 'f1', label: 'F1 — Laporan Bulanan', admin: true, ikon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8M8 9h2' },
+    { nav: 'f2', label: 'F2 — Identitas Pegawai', admin: true, ikon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6' },
+    { nav: 'f3', label: 'F3 — Sarana Prasarana', admin: true, ikon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6' } ] },
 };
 function bnSheetIkon(d) { return `<svg class="bn-sheet-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`; }
 let bnSheetPrevScrollY = 0;
@@ -248,7 +268,7 @@ function tutupBnSheet() {
   });
   setTimeout(() => { $('#bn-sheet-body').innerHTML = ''; }, 250);
 }
-['bn-grup-guru', 'bn-grup-mutasi', 'bn-grup-siswa'].forEach((id) => {
+['bn-grup-guru', 'bn-grup-mutasi', 'bn-grup-siswa', 'bn-grup-daftar1'].forEach((id) => {
   const b = $('#' + id);
   if (!b) return;
   b.onclick = () => {
@@ -269,7 +289,7 @@ function tandaiGrupSiswa(v) {
 }
 
 function route() {
-  const semua = ['dashboard', 'guru', 'berkas', 'mutasi-masuk', 'mutasi-keluar', 'database-siswa', 'absensi-siswa', 'absensi', 'arsip', 'jurnal', 'portal', 'pengguna'];
+  const semua = ['dashboard', 'guru', 'berkas', 'mutasi-masuk', 'mutasi-keluar', 'database-siswa', 'absensi-siswa', 'identitas-sekolah', 'data-barang', 'f1', 'f2', 'f3', 'absensi', 'arsip', 'jurnal', 'portal', 'pengguna'];
   let h = location.hash.slice(1);
   if (hanyaJurnal()) {
     const bolehPortal = adalahAdmin() || peran() === 'pegawai' || peran() === 'guru';
@@ -285,7 +305,7 @@ function route() {
     return;
   }
   const v = semua.includes(h) ? h : 'dashboard';
-  if (v === 'pengguna' && !adalahAdmin()) { location.hash = '#dashboard'; return; }
+  if ((v === 'pengguna' || v === 'identitas-sekolah' || v === 'data-barang' || v === 'f1' || v === 'f2' || v === 'f3') && !adalahAdmin()) { location.hash = '#dashboard'; return; }
   semua.forEach((n) => { const el = $('#view-' + n); if (el) el.classList.toggle('hidden', n !== v); });
   if (v === 'database-siswa' && typeof muatSiswa === 'function') muatSiswa();
   if (v === 'absensi-siswa' && typeof muatAbsensiSiswa === 'function') muatAbsensiSiswa();
@@ -296,6 +316,11 @@ function route() {
   if (v === 'jurnal' && typeof muatJurnal === 'function') muatJurnal();
   if (v === 'portal' && typeof window.muatPortalIframe === 'function') window.muatPortalIframe();
   if (v === 'pengguna' && typeof muatPengguna === 'function') muatPengguna();
+  if (v === 'identitas-sekolah' && typeof muatIdentitas === 'function') muatIdentitas();
+  if (v === 'data-barang' && typeof muatDataBarang === 'function') muatDataBarang();
+  if (v === 'f1' && typeof muatF1 === 'function') muatF1();
+  if (v === 'f2' && typeof muatF2 === 'function') muatF2();
+  if (v === 'f3' && typeof muatF3 === 'function') muatF3();
   document.querySelectorAll('[data-nav]').forEach((x) => { x.dataset.active = x.dataset.nav === v; });
   const dalamGrupGuru = v === 'guru' || v === 'berkas';
   $('#btn-grup-guru').dataset.active = dalamGrupGuru;
@@ -308,6 +333,12 @@ function route() {
   if (bnGuru) bnGuru.dataset.active = dalamGrupGuru;
   const bnMutasi = $('#bn-grup-mutasi');
   if (bnMutasi) bnMutasi.dataset.active = dalamGrupMutasi;
+  const dalamGrupDaftar1 = v === 'identitas-sekolah' || v === 'data-barang' || v === 'f1' || v === 'f2' || v === 'f3';
+  const btnDaftar1 = $('#btn-grup-daftar1');
+  if (btnDaftar1) btnDaftar1.dataset.active = dalamGrupDaftar1;
+  if (dalamGrupDaftar1) setGrup('grup-daftar1', true);
+  const bnDaftar1 = $('#bn-grup-daftar1');
+  if (bnDaftar1) bnDaftar1.dataset.active = dalamGrupDaftar1;
   // Tutup bottom sheet saat pindah menu
   tutupBnSheet();
 }
@@ -323,7 +354,7 @@ function jam() {
 /* ---------- Kartu 2: catatan pekerjaan ---------- */
 async function loadTugas() {
   const { data, error } = await sb.from('tugas').select('*').order('selesai').order('tenggat', { nullsFirst: false });
-  if (error) return alert('Gagal memuat pekerjaan: ' + error.message);
+  if (error) { console.error('Gagal memuat pekerjaan:', error); return alert('Gagal memuat pekerjaan. Coba lagi atau hubungi admin.'); }
   tugas = data; renderTugas();
 }
 function renderTugas() {
@@ -341,7 +372,7 @@ $('#form-tugas').onsubmit = async (e) => {
   const judul = $('#tugas-judul').value.trim(), tenggat = $('#tugas-tenggat').value || null;
   if (!judul) return;
   const { error } = await sb.from('tugas').insert({ judul, tenggat });
-  if (error) return alert(error.message);
+  if (error) { console.error('Gagal menambah pekerjaan:', error); return alert('Gagal menambah pekerjaan. Coba lagi atau hubungi admin.'); }
   e.target.reset(); loadTugas();
 };
 $('#list-tugas').onclick = async (e) => {
@@ -354,7 +385,7 @@ $('#list-tugas').onchange = async (e) => {
 /* ---------- Kartu 3: data guru (hanya tampil) ---------- */
 async function loadGuru() {
   const { data, error } = await sb.from('guru').select('id,nama,jabatan,profil').order('nama');
-  if (error) return alert('Gagal memuat data guru: ' + error.message);
+  if (error) { console.error('Gagal memuat data guru:', error); return alert('Gagal memuat data guru. Coba lagi atau hubungi admin.'); }
   guru = data; renderGuru();
 }
 const URUT_STATUS = ['PNS', 'PPPK', 'PPPK PW'];
@@ -724,7 +755,8 @@ $('#form-chat').onsubmit = async (e) => {
     if (!r.ok) throw new Error(j.error || r.status);
     await ketik(wait, j.reply); chat.push({ role: 'assistant', content: j.reply });
   } catch (err) {
-    chat.pop(); wait.textContent = 'Agen belum bisa menjawab: ' + err.message;
+    console.error('Chat agen gagal:', err);
+    chat.pop(); wait.textContent = 'Agen belum bisa menjawab. Coba lagi nanti.';
   }
   setAI('idle', 'Siap membantu');
 };

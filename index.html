@@ -3,7 +3,7 @@
 
 <head>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self';
-               script-src  'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;
+               script-src  'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com;
                style-src   'self' 'unsafe-inline' https://fonts.googleapis.com;
                font-src    https://fonts.gstatic.com;
                img-src     'self' data: blob: https://*.supabase.co;
@@ -17,10 +17,9 @@
   <title>Dashboard · Admin SDN Sukamahi 03</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap"
     rel="stylesheet">
-  <!-- Tailwind CSS – cukup untuk pengembangan; ganti dengan build PostCSS untuk produksi -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="js/tailwind-config.js"></script>
-  <script>try { if (localStorage.getItem('tema') === 'gelap') document.documentElement.classList.add('dark'); } catch (e) {}</script>
+  <!-- Tailwind CSS hasil build lokal (lihat tailwind.config.js) -->
+  <script src="js/tema.js"></script>
+  <link rel="stylesheet" href="css/tailwind.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
 
@@ -66,7 +65,7 @@
         </button>
         <div class="subnav" id="sub-guru">
           <div>
-            <a href="#guru" data-nav="guru" class="side-subitem">Data Guru</a>
+            <a href="#guru" data-nav="guru" class="side-subitem">Data Pegawai</a>
             <a href="#berkas" data-nav="berkas" class="side-subitem">Berkas Digital</a>
           </div>
         </div>
@@ -104,6 +103,26 @@
           <div>
             <a href="#database-siswa" data-nav="database-siswa" class="side-subitem">Database Siswa</a>
             <a href="#absensi-siswa" data-nav="absensi-siswa" class="side-subitem">Absensi Siswa per Kelas</a>
+          </div>
+        </div>
+      </div>
+      <div class="navgroup hidden" id="grup-daftar1" data-open="false">
+        <button type="button" id="btn-grup-daftar1" class="side-item" title="Daftar 1" aria-expanded="false"
+          aria-controls="sub-daftar1">
+          <img src="src/logo-daftar1.png" alt="" aria-hidden="true" class="side-logo">
+          <span class="side-label">Daftar 1</span>
+          <svg class="side-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+        <div class="subnav" id="sub-daftar1">
+          <div>
+            <a href="#identitas-sekolah" data-nav="identitas-sekolah" class="side-subitem">Identitas Sekolah</a>
+            <a href="#data-barang" data-nav="data-barang" class="side-subitem">Data Barang</a>
+            <a href="#f1" data-nav="f1" class="side-subitem">F1 — Laporan Bulanan</a>
+            <a href="#f2" data-nav="f2" class="side-subitem">F2 — Identitas Pegawai</a>
+            <a href="#f3" data-nav="f3" class="side-subitem">F3 — Sarana Prasarana</a>
           </div>
         </div>
       </div>
@@ -161,6 +180,11 @@
     <button type="button" id="bn-grup-siswa" data-grup="siswa" class="bn-item" title="Data Siswa" aria-haspopup="true" aria-expanded="false">
       <img src="src/Logo-absen.png" alt="" aria-hidden="true" class="bn-logo">
       <span class="bn-label">Siswa</span>
+      <svg class="bn-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button type="button" id="bn-grup-daftar1" data-grup="daftar1" class="bn-item hidden" title="Daftar 1" aria-haspopup="true" aria-expanded="false">
+      <img src="src/logo-daftar1.png" alt="" aria-hidden="true" class="bn-logo">
+      <span class="bn-label">Daftar 1</span>
       <svg class="bn-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
     </button>
     <a href="#absensi" data-nav="absensi" class="bn-item" title="Absensi">
@@ -464,6 +488,22 @@
       <section id="view-absensi-siswa" class="hidden space-y-3">
         <div id="as-root"></div>
       </section>
+      <!-- DAFTAR 1 (ADMIN): F1 / F2 / F3 -->
+      <section id="view-identitas-sekolah" class="hidden space-y-3">
+        <div id="identitas-root"></div>
+      </section>
+      <section id="view-f1" class="hidden space-y-3">
+        <div id="f1-root"></div>
+      </section>
+      <section id="view-f2" class="hidden space-y-3">
+        <div id="f2-root"></div>
+      </section>
+      <section id="view-data-barang" class="hidden space-y-3">
+        <div id="barang-root"></div>
+      </section>
+      <section id="view-f3" class="hidden space-y-3">
+        <div id="f3-root"></div>
+      </section>
       <!-- ABSENSI -->
       <section id="view-absensi" class="hidden space-y-3">
         <article class="rounded-xl bg-white p-4">
@@ -751,41 +791,7 @@
     integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o"
     crossorigin="anonymous"></script>
   <script src="js/config.js"></script>
-  <script>
-    // Portal: SSO — token sesi Supabase dikirim via fragment URL ke /sso portal,
-    // lalu portal menukarnya dengan kuki sesi HttpOnly bertanda tangan HMAC.
-    const portalFrame = document.getElementById('portal-frame');
-    const portalNotice = document.getElementById('portal-unconfigured');
-    const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-    // Port lokal default Flask (lihat blok if __main__ di portal/app.py: PORT=5000).
-    // Pakai hostname yang sama dengan aplikasi admin (bukan hardcoded 127.0.0.1):
-    // Chrome/Edge menganggap "localhost" dan "127.0.0.1" sebagai dua SITE berbeda,
-    // sehingga kuki sesi portal (SameSite=Lax) yang diset di iframe cross-site akan
-    // DILOMOPkan browser → GET /dashboard 302 balik ke /sso → "Sesi tidak ditemukan".
-    const PORTAL_URL_LOKAL = 'http://' + window.location.hostname + ':5000/';
-    const portalUrl = isLocal ? PORTAL_URL_LOKAL : window.PORTAL_URL;
-
-    function muatPortalIframe() {
-      if (!portalUrl) {
-        portalNotice.textContent = 'PORTAL_URL belum diatur di js/config.js.';
-        portalNotice.classList.remove('hidden');
-        return;
-      }
-      if (portalFrame.getAttribute('data-loaded')) return;
-      portalFrame.setAttribute('data-loaded', 'true');
-      const asalPortal = new URL(portalUrl).origin;
-      const sbPortal = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-      sbPortal.auth.getSession().then(({ data }) => {
-        const token = data.session ? data.session.access_token : '';
-        portalFrame.src = asalPortal + '/sso' + (token ? '#token=' + encodeURIComponent(token) : '');
-      });
-    }
-    window.muatPortalIframe = muatPortalIframe;
-    if (location.hash === '#portal') muatPortalIframe();
-    addEventListener('hashchange', () => {
-      if (location.hash === '#portal') muatPortalIframe();
-    });
-  </script>
+  <script src="js/portal.js"></script>
   <script src="js/app.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"
     integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"
@@ -809,6 +815,11 @@
   <script src="js/jurnal.js"></script>
   <script src="js/pengguna.js"></script>
   <script src="js/siswa.js"></script>
+  <script src="js/identitas.js"></script>
+  <script src="js/daftar1.js"></script>
+  <script src="js/f2.js"></script>
+  <script src="js/barang.js"></script>
+  <script src="js/f3.js"></script>
   <script src="js/absensi-siswa.js"></script>
 </body>
 

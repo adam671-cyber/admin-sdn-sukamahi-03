@@ -220,11 +220,16 @@ create policy "siswa admin tulis" on public.siswa for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 
 -- absensi_siswa: admin semua; guru hanya rombel binaan + siswa benar-benar di rombel itu.
+-- Tanggal masa depan ditolak untuk semua role (batas = tanggal hari ini WIB).
 drop policy if exists "absensi_siswa admin" on public.absensi_siswa;
 drop policy if exists "absensi_siswa guru baca" on public.absensi_siswa;
 drop policy if exists "absensi_siswa guru tulis" on public.absensi_siswa;
 create policy "absensi_siswa admin" on public.absensi_siswa for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
+  using (public.is_admin())
+  with check (
+    public.is_admin()
+    and tanggal <= ((now() at time zone 'Asia/Jakarta')::date)
+  );
 create policy "absensi_siswa guru baca" on public.absensi_siswa for select to authenticated
   using (kelas_id in (select public.kelas_wali_saya()));
 create policy "absensi_siswa guru tulis" on public.absensi_siswa for all to authenticated
@@ -232,6 +237,7 @@ create policy "absensi_siswa guru tulis" on public.absensi_siswa for all to auth
   with check (
     kelas_id in (select public.kelas_wali_saya())
     and public.siswa_di_kelas(siswa_id, kelas_id)
+    and tanggal <= ((now() at time zone 'Asia/Jakarta')::date)
   );
 
 -- ---------------------------------------------------------------------------

@@ -4,7 +4,7 @@ const ROLE_OPSI = ['admin', 'kepsek', 'guru', 'pegawai'];
 
 async function muatPengguna() {
   const { data, error } = await sb.from('profiles').select('*').order('created_at', { ascending: false });
-  if (error) return alert('Gagal memuat pengguna: ' + error.message);
+  if (error) { console.error('Gagal memuat pengguna:', error); return alert('Gagal memuat pengguna. Coba lagi atau hubungi admin.'); }
   penggunaDaftar = data || [];
   try {
     const { data: g } = await sb.from('guru').select('id,nama,nip,jabatan').order('nama');
@@ -60,7 +60,8 @@ async function aksiPengguna(aksi, id, nilai) {
   if (error) {
     if (String(error.message || '').includes('guru_id')) return alert('Kolom penaut belum ada: jalankan migrasi 004_profiles_guru_link.sql lalu 005_profiles_wajib_taut.sql di SQL Editor dulu.');
     if (String(error.message || '').includes('Tautkan dulu')) return alert(error.message);
-    return alert('Gagal menyimpan: ' + error.message);
+    console.error('Gagal menyimpan pengguna:', error);
+    return alert('Gagal menyimpan pengguna. Coba lagi atau hubungi admin.');
   }
   muatPengguna();
 }
@@ -76,5 +77,3 @@ $('#p-tabel-body').onchange = (e) => {
   const g = e.target.closest('[data-p="guru"]');
   if (g) return aksiPengguna('guru', g.dataset.id, g.value);
 };
-addEventListener('hashchange', () => { if (location.hash === '#pengguna') muatPengguna(); });
-sb.auth.getSession().then(({ data }) => { if (data.session && location.hash === '#pengguna') muatPengguna(); });

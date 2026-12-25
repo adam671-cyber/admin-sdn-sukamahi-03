@@ -9,15 +9,16 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+// Domain yang boleh memanggil function ini. Domain lokal sengaja tidak
+// dimasukkan ke produksi; bila perlu (mis. staging), isi secret
+// ALLOWED_ORIGINS dengan daftar origin dipisah koma.
 const ORIGIN_DIIZINKAN = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:3000',
-  'http://localhost:5000',
-  'http://127.0.0.1:5000',
   'https://admin-sdn-sukamahi-03.vercel.app',
   'https://admin-sdn-sukamahi-03-bdlh.vercel.app',
+  ...(Deno.env.get('ALLOWED_ORIGINS') ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
 ];
 
 function cors(req: Request): Record<string, string> {
@@ -67,7 +68,7 @@ async function terautorisasi(req: Request): Promise<boolean> {
       .eq('id', user.id)
       .maybeSingle();
     if (profilErr || !profil || profil.is_active !== true) return false;
-    if (!['admin', 'kepsek', 'guru', 'pegawai'].includes(profil.role)) return false;
+    if (!['admin', 'guru'].includes(profil.role)) return false;
     // Hanya staf terdaftar yang boleh memakai kuota AI lewat jalur JWT —
     // tanpa ini akun apa pun yang login bisa menguras kuota/biaya API.
     const { data: staf } = await sbAuth.from('staf').select('user_id').eq('user_id', user.id).maybeSingle();
@@ -112,7 +113,8 @@ Deno.serve(async (req: Request) => {
     // ==== AGNES AI (OpenAI-compatible) — satu-satunya provider ====
     const agnesKey = (Deno.env.get('AGNES_API_KEY') ?? '').trim();
     if (!agnesKey) {
-      return Response.json({ error: 'AGNES_API_KEY belum dikonfigurasi di Supabase Secrets.' }, { status: 500, headers });
+      console.error('AGNES_API_KEY belum dikonfigurasi di Supabase Secrets.');
+      return Response.json({ error: 'Layanan AI belum dikonfigurasi. Hubungi admin sistem.' }, { status: 503, headers });
     }
     const agnesBase = (Deno.env.get('AGNES_BASE_URL') ?? 'https://apihub.agnes-ai.com/v1').replace(/\/+$/, '');
 
@@ -141,20 +143,17 @@ Deno.serve(async (req: Request) => {
       try {
         data = JSON.parse(raw);
       } catch {
-        return Response.json({
-          error: `Agnes membalas non-JSON (${ctype}). Cek AGNES_BASE_URL — pastikan menunjuk ke endpoint API.`,
-          status: response.status,
-        }, { status: 500, headers });
+        console.error('Agnes image non-JSON:', response.status, ctype, raw.slice(0, 300));
+        return Response.json({ error: 'Layanan gambar AI mengembalikan respons tidak valid. Coba lagi nanti.' }, { status: 502, headers });
       }
       if (!response.ok) {
-        return Response.json({
-          error: data?.error?.message || data?.message || `Agnes Image API error (${response.status})`,
-          status: response.status,
-        }, { status: response.status, headers });
+        console.error('Agnes image error:', response.status, data?.error?.message ?? data);
+        return Response.json({ error: 'Layanan gambar AI menolak permintaan. Coba lagi nanti.' }, { status: 502, headers });
       }
       const b64 = data?.data?.[0]?.b64_json;
       if (!b64) {
-        return Response.json({ error: 'Agnes tidak mengembalikan data gambar.' }, { status: 502, headers });
+        console.error('Agnes image tanpa data:', data);
+        return Response.json({ error: 'Layanan gambar AI tidak mengembalikan gambar.' }, { status: 502, headers });
       }
       return Response.json({
         images: [{ mimeType: 'image/png', data: b64 }],
@@ -185,29 +184,24 @@ Deno.serve(async (req: Request) => {
       data = JSON.parse(raw);
     } catch {
       // HTML/konten non-JSON = base URL kemungkinan menunjuk halaman web, bukan API
-      return Response.json({
-        error: `Agnes membalas non-JSON (${ctype}). Cek AGNES_BASE_URL — pastikan menunjuk ke endpoint API (bukan situs web).`,
-        status: response.status,
-      }, { status: 500, headers });
+      console.error('Agnes text non-JSON:', response.status, ctype, raw.slice(0, 300));
+      return Response.json({ error: 'Layanan AI mengembalikan respons tidak valid. Coba lagi nanti.' }, { status: 502, headers });
     }
     if (!response.ok) {
-      return Response.json({
-        error: data?.error?.message || data?.message || `Agnes API error (${response.status})`,
-        status: response.status,
-      }, { status: response.status, headers });
+      console.error('Agnes text error:', response.status, data?.error?.message ?? data);
+      return Response.json({ error: 'Layanan AI menolak permintaan. Coba lagi nanti.' }, { status: 502, headers });
     }
     // Toleransi format: OpenAI klasik (choices[].message.content),
     // gateway yang membalas `choices[].text`, atau payload sederhana `{ text }`.
     const text = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.text ?? '';
     if (!text) {
-      return Response.json({ error: 'Agnes tidak menghasilkan teks', details: data }, { status: 500, headers });
+      console.error('Agnes text kosong:', data);
+      return Response.json({ error: 'Layanan AI tidak menghasilkan teks. Coba lagi nanti.' }, { status: 502, headers });
     }
     return Response.json({ text, model: agnesModel, usage: data?.usage }, { headers });
 
   } catch (error) {
     console.error('Error:', error);
-    return Response.json({ 
-      error: error instanceof Error ? error.message : 'Internal server error' 
-    }, { status: 500, headers });
+    return Response.json({ error: 'Terjadi kesalahan saat menghubungi layanan AI. Coba lagi nanti.' }, { status: 500, headers });
   }
 });
