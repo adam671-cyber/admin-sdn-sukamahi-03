@@ -199,11 +199,24 @@ async function f1MuatPeriode(paksaHitung = false) {
   f1Render();
 }
 
+/* Snapshot laporan lama bisa punya distribusi agama/pekerjaan kosong (semua 0),
+   misalnya laporan disimpan sebelum data pekerjaan orang tua diisi. Kalau begitu
+   pakai hasil hitung terbaru supaya kolom tidak kembali kosong setelah refresh. */
+function f1DistribusiAdaIsi(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return Object.values(obj).some((baris) => {
+    if (!baris || typeof baris !== 'object') return Number(baris) > 0;
+    return Object.values(baris).some((n) => Number(n) > 0);
+  });
+}
+
 function f1Normalisasi(data, bulan, tahun) {
   const dasar = f1Hitung(bulan, tahun);
   const d = data && typeof data === 'object' ? data : {};
   const footerTersimpan = d.footer || {};
   const footerBackend = footerDariIdentitas(f1Identitas);
+  const agamaTersimpan = f1DistribusiAdaIsi(d.agama);
+  const pekerjaanTersimpan = f1DistribusiAdaIsi(d.pekerjaan);
   const tanggalKerja = f1TanggalTerakhir || f1TanggalDefault(bulan, tahun);
   const tanggalAkhirKalender = f1TanggalDefault(bulan, tahun);
   let tanggalTtd = footerTersimpan.tanggal || tanggalKerja;
@@ -230,10 +243,10 @@ function f1Normalisasi(data, bulan, tahun) {
       pengawas_nip: footerBackend.pengawas_nip || '',
     },
     baris: d.baris || dasar.baris,
-    agama: d.agama || dasar.agama,
-    pekerjaan: d.pekerjaan || dasar.pekerjaan,
-    tanpa_agama: d.tanpa_agama ?? dasar.tanpa_agama,
-    tanpa_pekerjaan: d.tanpa_pekerjaan ?? dasar.tanpa_pekerjaan,
+    agama: agamaTersimpan ? d.agama : dasar.agama,
+    pekerjaan: pekerjaanTersimpan ? d.pekerjaan : dasar.pekerjaan,
+    tanpa_agama: agamaTersimpan ? (d.tanpa_agama ?? dasar.tanpa_agama) : dasar.tanpa_agama,
+    tanpa_pekerjaan: pekerjaanTersimpan ? (d.tanpa_pekerjaan ?? dasar.tanpa_pekerjaan) : dasar.tanpa_pekerjaan,
     dihitung_pada: d.dihitung_pada || dasar.dihitung_pada,
   };
 }
