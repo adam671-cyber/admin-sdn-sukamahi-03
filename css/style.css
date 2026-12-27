@@ -260,6 +260,16 @@ html.dark .jh-dot-belum { border-color: rgba(232,238,234,.35) !important; color:
 }
 .tabel-lekat thead th:first-child { left: 0; z-index: 4; }
 html.dark .tabel-lekat tbody td:first-child { background-color: #2B3631; }
+/* Baris mutasi terpilih (menu Aksi): kuning muda untuk seluruh baris, termasuk kolom Nama yang sticky */
+.tabel-lekat tbody tr.baris-pilih { background-color: #FEF9C3; }
+.tabel-lekat tbody tr.baris-pilih td:first-child { background-color: #FEF9C3; }
+html.dark .tabel-lekat tbody tr.baris-pilih { background-color: #4A431F; }
+html.dark .tabel-lekat tbody tr.baris-pilih td:first-child { background-color: #4A431F; }
+.tabel-lekat tbody tr[data-mid] { cursor: pointer; }
+/* Tombol Aksi Mutasi: lebih lebar (tinggi tetap), dropdown buka ke kanan dari tombol */
+.mutasi-aksi-btn { min-width: 7rem; }
+.mutasi-aksi-menu { left: 0; right: auto; }
+.mutasi-aksi-btn:disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
 
 /* ---------- Absensi Siswa: grid harian — header lekat di atas, di HP kolom No & Nama lekat di kiri ---------- */
 .as-tabel { --as-head-h: 32px; }

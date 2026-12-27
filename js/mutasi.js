@@ -75,7 +75,9 @@ const FIELD_KELUAR = [
 /* ========== STATE ========== */
 let daftarMM = [];
 let daftarMK = [];
+let pilihMM = null, pilihMK = null;
 let currentModalItem = null, currentModalType = null;
+let itemSuratKeluar = null;
 /* Integrasi database siswa:
    - daftarRombel = rombel (tabel kelas) untuk pilihan rombel form Mutasi Masuk
    - daftarSiswaDB = siswa aktif untuk modal pemilihan Mutasi Keluar
@@ -98,6 +100,91 @@ const inputKolom = (f, val) => {
     return `<select name="${f.k}" class="${base}"><option value="">Pilih...</option>${f.opts.map(o => `<option value="${esc(o)}" ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   return `<input name="${f.k}" type="${f.type || 'text'}" value="${esc(value)}" ${f.req ? 'required' : ''} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''} class="${base}">`;
 };
+
+/* ========== SELEKSI BARIS & MENU AKSI (pola sama dengan Database Siswa) ========== */
+const daftarMutasi = (type) => (type === 'masuk' ? daftarMM : daftarMK);
+const idPilihMutasi = (type) => (type === 'masuk' ? pilihMM : pilihMK);
+const prefixAksiMutasi = (type) => (type === 'masuk' ? 'mm' : 'mk');
+
+function tutupAksiMutasi(type) {
+  const p = prefixAksiMutasi(type);
+  const menu = document.getElementById(p + '-aksi-menu');
+  const btn = document.getElementById(p + '-aksi-btn');
+  if (menu) menu.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleAksiMutasi(type) {
+  const p = prefixAksiMutasi(type);
+  const menu = document.getElementById(p + '-aksi-menu');
+  const btn = document.getElementById(p + '-aksi-btn');
+  if (!menu || !btn || btn.disabled) return;
+  const buka = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !buka);
+  btn.setAttribute('aria-expanded', String(buka));
+}
+
+function perbaruiAksiMutasi(type) {
+  const p = prefixAksiMutasi(type);
+  const btn = document.getElementById(p + '-aksi-btn');
+  if (!btn) return;
+  const id = idPilihMutasi(type);
+  const ada = id != null && daftarMutasi(type).some((d) => String(d.id) === String(id));
+  btn.disabled = !ada;
+  if (!ada) tutupAksiMutasi(type);
+}
+
+function pilihBarisMutasi(type, id) {
+  const sekarang = idPilihMutasi(type);
+  // klik baris yang sama dua kali = batal pilih; menu Aksi kembali non-aktif
+  const baru = (!id || String(sekarang) === String(id)) ? null : id;
+  if (type === 'masuk') pilihMM = baru; else pilihMK = baru;
+  const p = prefixAksiMutasi(type);
+  document.querySelectorAll('#' + p + '-tabel-body tr[data-mid]').forEach((tr) => {
+    const aktif = baru !== null && String(tr.dataset.mid) === String(baru);
+    tr.classList.toggle('baris-pilih', aktif);
+    tr.classList.toggle('hover:bg-kertas/60', !aktif);
+  });
+  tutupAksiMutasi(type);
+  perbaruiAksiMutasi(type);
+}
+
+async function jalankanAksiMutasi(type, aksi) {
+  const item = daftarMutasi(type).find((d) => String(d.id) === String(idPilihMutasi(type)));
+  if (!item) return;
+  const masuk = type === 'masuk';
+  if (aksi === 'detail') bukaModalDetail(item, type);
+  else if (aksi === 'edit') bukaModalForm(item, type);
+  else if (aksi === 'surat' && !masuk) bukaModalCetakSurat(item);
+  else if (aksi === 'pdf' && masuk) generatePdfMasuk(item);
+  else if (aksi === 'word' && masuk) generateWordMasuk(item);
+  else if (aksi === 'print' && masuk) printMasuk(item);
+  else if (aksi === 'hapus' && confirm('Hapus data mutasi ' + (masuk ? 'masuk' : 'keluar') + ' siswa ' + item.nama_siswa + '?')) {
+    const { error } = await sb.from(masuk ? MUTASI_MASUK_TABLE : MUTASI_KELUAR_TABLE).delete().eq('id', item.id);
+    if (error) return alert(galat(error, 'Gagal menghapus'));
+    if (masuk) pilihMM = null; else pilihMK = null;
+    if (masuk) await loadMutasiMasuk(); else await loadMutasiKeluar();
+  }
+}
+
+function pasangMenuAksiMutasi(type) {
+  const p = prefixAksiMutasi(type);
+  const root = document.getElementById('view-mutasi-' + type);
+  if (!root) return;
+  root.onclick = async (e) => {
+    if (e.target.closest('#' + p + '-aksi-btn')) { toggleAksiMutasi(type); return; }
+    const aksiBtn = e.target.closest('[data-maksi]');
+    if (aksiBtn) {
+      tutupAksiMutasi(type);
+      await jalankanAksiMutasi(type, aksiBtn.dataset.maksi);
+      return;
+    }
+    const baris = e.target.closest('#' + p + '-tabel-body tr[data-mid]');
+    if (baris) pilihBarisMutasi(type, baris.dataset.mid);
+  };
+}
+pasangMenuAksiMutasi('masuk');
+pasangMenuAksiMutasi('keluar');
 
 /* ========== ROMBEL & DATABASE SISWA ========== */
 /* Petunjuk rombel (1a, 4b, ...) → nilai kelas romawi yang dipakai FIELD_* */
@@ -405,43 +492,39 @@ function renderGrafikMM() {
 }
 
 function renderTableMM() {
+  tutupAksiMutasi('masuk');
   const tbody = $('#mm-tabel-body');
   if (!tbody) return;
   const hasil = hasilCariMM();
+  if (pilihMM && !hasil.some((d) => String(d.id) === String(pilihMM))) pilihMM = null;
   $('#mm-jumlah').textContent = hasil.length + ' dari ' + daftarMM.length + ' siswa';
 
   if (!hasil.length) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" class="py-8 text-center text-xs text-ink/50">
+        <td colspan="6" class="py-8 text-center text-xs text-ink/50">
           ${daftarMM.length ? 'Tidak ada data yang sesuai pencarian.' : 'Belum ada data siswa mutasi masuk. Klik tombol hijau di kiri untuk input.'}
         </td>
       </tr>`;
+    perbaruiAksiMutasi('masuk');
     return;
   }
 
-  tbody.innerHTML = hasil.map(d => `
-    <tr class="hover:bg-kertas/60 transition text-xs whitespace-nowrap">
+  tbody.innerHTML = hasil.map((d) => {
+    const terpilih = String(pilihMM) === String(d.id);
+    return `
+    <tr data-mid="${d.id}" class="transition text-xs whitespace-nowrap ${terpilih ? 'baris-pilih' : 'hover:bg-kertas/60'}">
       <td class="px-2.5 py-2 whitespace-nowrap">
-        <button data-aksi="detail" data-id="${d.id}" data-type="masuk" class="text-left font-bold text-hijau hover:underline cursor-pointer whitespace-nowrap">
-          ${esc(d.nama_siswa)}
-        </button>
+        <span class="text-left font-bold text-hijau whitespace-nowrap">${esc(d.nama_siswa)}</span>
       </td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80">${esc(d.ttl || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80">${esc(d.jenis_kelamin || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80 tabular-nums">${esc(d.nisn || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/70 text-[11px]">${esc(d.no_surat || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80">${esc(d.asal_sekolah || '-')}</td>
-      <td class="px-2.5 py-2 whitespace-nowrap text-center">
-        <div class="flex items-center justify-center gap-1 whitespace-nowrap">
-          <button data-aksi="edit" data-id="${d.id}" data-type="masuk" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-kertas shadow-sm transition">Edit</button>
-          <button data-aksi="pdf" data-id="${d.id}" data-type="masuk" class="rounded-md bg-hijau px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-ink shadow-sm transition">PDF</button>
-          <button data-aksi="word" data-id="${d.id}" data-type="masuk" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-kertas shadow-sm transition">Word</button>
-          <button data-aksi="print" data-id="${d.id}" data-type="masuk" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-kertas shadow-sm transition">Print</button>
-          <button data-aksi="hapus" data-id="${d.id}" data-type="masuk" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 shadow-sm transition">Hapus</button>
-        </div>
-      </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
+  perbaruiAksiMutasi('masuk');
 }
 
 /* ==========================================================
@@ -476,43 +559,39 @@ function renderGrafikMK() {
 }
 
 function renderTableMK() {
+  tutupAksiMutasi('keluar');
   const tbody = $('#mk-tabel-body');
   if (!tbody) return;
   const hasil = hasilCariMK();
+  if (pilihMK && !hasil.some((d) => String(d.id) === String(pilihMK))) pilihMK = null;
   $('#mk-jumlah').textContent = hasil.length + ' dari ' + daftarMK.length + ' siswa';
 
   if (!hasil.length) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" class="py-8 text-center text-xs text-ink/50">
+        <td colspan="6" class="py-8 text-center text-xs text-ink/50">
           ${daftarMK.length ? 'Tidak ada data yang sesuai pencarian.' : 'Belum ada data siswa mutasi keluar. Klik tombol merah di kiri untuk input.'}
         </td>
       </tr>`;
+    perbaruiAksiMutasi('keluar');
     return;
   }
 
-  tbody.innerHTML = hasil.map(d => `
-    <tr class="hover:bg-kertas/60 transition text-xs whitespace-nowrap">
+  tbody.innerHTML = hasil.map((d) => {
+    const terpilih = String(pilihMK) === String(d.id);
+    return `
+    <tr data-mid="${d.id}" class="transition text-xs whitespace-nowrap ${terpilih ? 'baris-pilih' : 'hover:bg-kertas/60'}">
       <td class="px-2.5 py-2 whitespace-nowrap">
-        <button data-aksi="detail" data-id="${d.id}" data-type="keluar" class="text-left font-bold text-[#851336] hover:underline cursor-pointer whitespace-nowrap">
-          ${esc(d.nama_siswa)}
-        </button>
+        <span class="text-left font-bold text-[#851336] whitespace-nowrap">${esc(d.nama_siswa)}</span>
       </td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80">${esc(d.tempat_tgl_lahir || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80">${esc(d.jenis_kelamin || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80 tabular-nums">${esc(d.nisn || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/70 text-[11px]">${esc(d.no_surat || '-')}</td>
       <td class="px-2.5 py-2 whitespace-nowrap text-ink/80">${esc(d.sekolah_tujuan || '-')}</td>
-      <td class="px-2.5 py-2 whitespace-nowrap text-center">
-        <div class="flex items-center justify-center gap-1 whitespace-nowrap">
-          <button data-aksi="edit" data-id="${d.id}" data-type="keluar" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-kertas shadow-sm transition">Edit</button>
-          <button data-aksi="pdf" data-id="${d.id}" data-type="keluar" class="rounded-md bg-hijau px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-ink shadow-sm transition">PDF</button>
-          <button data-aksi="word" data-id="${d.id}" data-type="keluar" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-kertas shadow-sm transition">Word</button>
-          <button data-aksi="print" data-id="${d.id}" data-type="keluar" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-kertas shadow-sm transition">Print</button>
-          <button data-aksi="hapus" data-id="${d.id}" data-type="keluar" class="rounded-md border border-ink/20 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 shadow-sm transition">Hapus</button>
-        </div>
-      </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
+  perbaruiAksiMutasi('keluar');
 }
 
 /* ==========================================================
@@ -544,11 +623,15 @@ function bukaModalDetail(d, type) {
       }).join('')}
     </dl>`;
 
+  const tombolSurat = isMasuk
+    ? `<button id="mda-pdf" class="rounded-lg bg-hijau px-3 py-1.5 text-xs font-semibold text-white hover:bg-ink shadow-sm transition">Unduh PDF</button>
+       <button id="mda-word" class="rounded-lg border border-ink/20 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-kertas shadow-sm transition">Unduh Word</button>
+       <button id="mda-print" class="rounded-lg border border-ink/20 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-kertas shadow-sm transition">Print</button>`
+    : `<button id="mda-surat" class="rounded-lg bg-hijau px-3 py-1.5 text-xs font-semibold text-white hover:bg-ink shadow-sm transition">Cetak / Unduh Surat</button>`;
+
   $('#md-actions').innerHTML = `
     <button id="mda-edit" class="rounded-lg border border-ink/20 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-kertas shadow-sm transition">Edit</button>
-    <button id="mda-pdf" class="rounded-lg bg-hijau px-3 py-1.5 text-xs font-semibold text-white hover:bg-ink shadow-sm transition">Unduh PDF</button>
-    <button id="mda-word" class="rounded-lg border border-ink/20 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-kertas shadow-sm transition">Unduh Word</button>
-    <button id="mda-print" class="rounded-lg border border-ink/20 bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-kertas shadow-sm transition">Print</button>
+    ${tombolSurat}
     <button id="mda-tutup" class="rounded-lg bg-ink/10 px-3 py-1.5 text-xs font-semibold text-ink hover:bg-ink/20 transition">Tutup</button>`;
 
   $('#modal-mutasi-detail').classList.remove('hidden');
@@ -557,6 +640,22 @@ function bukaModalDetail(d, type) {
 function tutupModalDetail() {
   $('#modal-mutasi-detail').classList.add('hidden');
   currentModalItem = null;
+}
+
+/* ==========================================================
+   MODAL PILIHAN SURAT MUTASI KELUAR (Surat Pindah & Rekomendasi Dinas)
+   ========================================================== */
+function bukaModalCetakSurat(item) {
+  if (!item) return;
+  itemSuratKeluar = item;
+  $('#mksurat-sub').textContent = (item.nama_siswa || '') + (item.no_surat ? ' • No. ' + item.no_surat : '');
+  $('#mksurat-tujuan').textContent = item.sekolah_tujuan || 'Sekolah tujuan';
+  $('#modal-mk-surat').classList.remove('hidden');
+}
+
+function tutupModalCetakSurat() {
+  $('#modal-mk-surat').classList.add('hidden');
+  itemSuratKeluar = null;
 }
 
 /* ==========================================================
@@ -618,45 +717,11 @@ $('#mk-cari').oninput = renderTableMK;
 /* Tombol input mutasi keluar: pilih dari database siswa, atau input manual */
 $('#mk-tambah').onclick = () => bukaModalPilihSiswa();
 
-$('#view-mutasi-masuk').onclick = async e => {
-  const btn = e.target.closest('[data-aksi]');
-  if (!btn) return;
-  const aksi = btn.dataset.aksi;
-  const id = btn.dataset.id;
-  const item = daftarMM.find(d => String(d.id) === id);
-  if (!item) return;
-
-  if (aksi === 'detail') bukaModalDetail(item, 'masuk');
-  else if (aksi === 'edit') bukaModalForm(item, 'masuk');
-  else if (aksi === 'pdf') generatePdfMasuk(item);
-  else if (aksi === 'word') generateWordMasuk(item);
-  else if (aksi === 'print') printMasuk(item);
-  else if (aksi === 'hapus' && confirm('Hapus data mutasi masuk siswa ' + item.nama_siswa + '?')) {
-    const { error } = await sb.from(MUTASI_MASUK_TABLE).delete().eq('id', item.id);
-    if (error) return alert(galat(error, 'Gagal menghapus'));
-    loadMutasiMasuk();
-  }
-};
-
-$('#view-mutasi-keluar').onclick = async e => {
-  const btn = e.target.closest('[data-aksi]');
-  if (!btn) return;
-  const aksi = btn.dataset.aksi;
-  const id = btn.dataset.id;
-  const item = daftarMK.find(d => String(d.id) === id);
-  if (!item) return;
-
-  if (aksi === 'detail') bukaModalDetail(item, 'keluar');
-  else if (aksi === 'edit') bukaModalForm(item, 'keluar');
-  else if (aksi === 'pdf') generatePdfKeluar(item);
-  else if (aksi === 'word') generateWordKeluar(item);
-  else if (aksi === 'print') printKeluar(item);
-  else if (aksi === 'hapus' && confirm('Hapus data mutasi keluar siswa ' + item.nama_siswa + '?')) {
-    const { error } = await sb.from(MUTASI_KELUAR_TABLE).delete().eq('id', item.id);
-    if (error) return alert(galat(error, 'Gagal menghapus'));
-    loadMutasiKeluar();
-  }
-};
+/* Tutup menu Aksi saat klik di luar atau pindah menu */
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#mm-aksi')) tutupAksiMutasi('masuk');
+  if (!e.target.closest('#mk-aksi')) tutupAksiMutasi('keluar');
+});
 
 $('#modal-mutasi-detail').onclick = e => {
   // satu jalur tutup untuk backdrop, tombol X header (md-tutup), dan tombol Tutup footer (mda-tutup)
@@ -667,18 +732,28 @@ $('#modal-mutasi-detail').onclick = e => {
     tutupModalDetail();
     bukaModalForm(item, type);
   }
-  else if (e.target.id === 'mda-pdf') {
-    if (currentModalType === 'masuk') generatePdfMasuk(currentModalItem);
-    else generatePdfKeluar(currentModalItem);
+  else if (e.target.id === 'mda-surat') {
+    if (currentModalType === 'keluar' && currentModalItem) bukaModalCetakSurat(currentModalItem);
   }
-  else if (e.target.id === 'mda-word') {
-    if (currentModalType === 'masuk') generateWordMasuk(currentModalItem);
-    else generateWordKeluar(currentModalItem);
+  else if (e.target.id === 'mda-pdf') generatePdfMasuk(currentModalItem);
+  else if (e.target.id === 'mda-word') generateWordMasuk(currentModalItem);
+  else if (e.target.id === 'mda-print') printMasuk(currentModalItem);
+};
+
+$('#modal-mk-surat').onclick = e => {
+  if (e.target.id === 'modal-mk-surat' || e.target.closest('#mksurat-tutup, #mksurat-batal')) {
+    tutupModalCetakSurat();
+    return;
   }
-  else if (e.target.id === 'mda-print') {
-    if (currentModalType === 'masuk') printMasuk(currentModalItem);
-    else printKeluar(currentModalItem);
-  }
+  const btn = e.target.closest('[data-surat-format]');
+  if (!btn || !itemSuratKeluar) return;
+  const item = itemSuratKeluar;
+  const jenis = btn.dataset.suratJenis;
+  const format = btn.dataset.suratFormat;
+  tutupModalCetakSurat();
+  if (format === 'pdf') generatePdfKeluar(item, jenis);
+  else if (format === 'word') generateWordKeluar(item, jenis);
+  else if (format === 'print') printKeluar(item, jenis);
 };
 
 $('#mf-tutup').onclick = tutupModalForm;
@@ -751,6 +826,13 @@ $('#mf-form').addEventListener('submit', async e => {
 
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    tutupAksiMutasi('masuk');
+    tutupAksiMutasi('keluar');
+    // modal pilihan surat bisa bertumpuk di atas modal Detail: Esc tutup yang paling atas dulu
+    if (!$('#modal-mk-surat').classList.contains('hidden')) {
+      tutupModalCetakSurat();
+      return;
+    }
     tutupModalDetail();
     tutupModalForm();
     if (typeof tutupModalBatch === 'function') tutupModalBatch();
@@ -855,7 +937,11 @@ function generatePdfMasuk(d) {
   buatPdfMutasi(htmlSuratMasuk(d), 'Surat-Mutasi-Masuk' + namaAman(d) + '.pdf');
 }
 
-function generatePdfKeluar(d) {
+function generatePdfKeluar(d, jenis = 'pindah') {
+  if (jenis === 'rekomendasi') {
+    buatPdfMutasi(htmlSuratRekomendasiKeluar(d), 'Surat-Rekomendasi-Dinas' + namaAman(d) + '.pdf');
+    return;
+  }
   buatPdfMutasi(htmlSuratKeluar(d), 'Surat-Mutasi-Keluar' + namaAman(d) + '.pdf');
 }
 
@@ -1058,8 +1144,80 @@ function htmlSuratKeluar(d) {
     </table>`;
 }
 
-function generateWordKeluar(d) {
-  downloadAsWord(htmlSuratKeluar(d), 'Surat-Mutasi-Keluar-' + (d.nama_siswa || 'siswa').replace(/[^\w]+/g, '-') + '.doc');
+function htmlSuratRekomendasiKeluar(d) {
+  const tanggalSurat = d.tanggal_surat ? tglID(new Date(d.tanggal_surat + 'T00:00:00')) : '_______________';
+  return `
+    <div style="line-height:150%;">
+    ${kopSuratHTML()}
+    <table style="width:100%;margin:0;line-height:100%;">
+      <tr>
+        <td style="width:60px;"></td><td></td><td></td>
+        <td style="width:11mm;"></td>
+        <td style="width:44%;vertical-align:top;">Cikarang Pusat, ${esc(tanggalSurat)}</td>
+      </tr>
+      <tr>
+        <td>Nomor</td><td>:</td>
+        <td style="white-space:nowrap;">${nomorSurat(d.no_surat, '400.3.12.1/____/SDN.SKM.03/____/____')}</td>
+        <td></td><td style="vertical-align:top;">Kepada Yth.</td>
+      </tr>
+      <tr>
+        <td>Lampiran</td><td>:</td><td>${esc(d.lampiran || '-')}</td>
+        <td></td>
+        <td style="vertical-align:top;">Kepala Dinas Pendidikan Kab. Bekasi</td>
+      </tr>
+      <tr>
+        <td>Perihal</td><td>:</td><td>Permohonan Rekomendasi Surat Keterangan Pindah</td>
+        <td></td><td style="vertical-align:top;">di<br/>Bekasi</td>
+      </tr>
+    </table>
+
+    <p class="justify" style="margin-top:20pt;">Kepala Sekolah Dasar Negeri Sukamahi 03 Kecamatan Cikarang Pusat Kabupaten Bekasi, dengan ini melaporkan bahwa :</p>
+
+    <table>
+      <tr><td style="width:25px;"></td><td style="width:140px;">Nama</td><td style="width:10px;">:</td><td class="bold">${esc(d.nama_siswa || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Tempat, Tgl. Lahir</td><td>:</td><td>${esc(d.tempat_tgl_lahir || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Jenis Kelamin</td><td>:</td><td>${esc(d.jenis_kelamin || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>NISN</td><td>:</td><td>${esc(d.nisn || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Kelas</td><td>:</td><td>${esc(d.kelas || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Asal Sekolah</td><td>:</td><td>${esc(d.asal_sekolah || 'SDN SUKAMAHI 03')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Alamat Sekolah</td><td>:</td><td class="justify">${esc(d.alamat_sekolah || 'Jl. Raya Sukamahi Kp. Cimahi Rt. 007/004 Ds. Sukamahi Kec. Cikarang Pusat Kab. Bekasi')}</td></tr>
+    </table>
+
+    <table style="margin-top:4px;">
+      <tr><td style="width:25px;"></td><td style="width:140px;">Nama Orang Tua</td><td style="width:10px;">:</td><td>Ayah : ${esc(d.nama_ayah || '_______________')}&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Ibu : ${esc(d.nama_ibu || '_______________')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Alamat Orang Tua</td><td>:</td><td class="justify">${esc(d.alamat_ortu || '_______________')}</td></tr>
+    </table>
+
+    <p class="bold" style="margin-top:8px;">Melanjutkan / Pindah ke :</p>
+    <table>
+      <tr><td style="width:25px;"></td><td style="width:140px;">Nama Sekolah</td><td style="width:10px;">:</td><td class="bold">${esc(d.sekolah_tujuan || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Kecamatan</td><td>:</td><td>${esc(d.kecamatan_tujuan || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Kabupaten / Kota</td><td>:</td><td>${esc(d.kabupaten_tujuan || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Provinsi</td><td>:</td><td>${esc(d.provinsi_tujuan || '')}</td></tr>
+      <tr><td style="width:25px;"></td><td>Alasan</td><td>:</td><td class="justify">${esc(d.alasan_pindah || '')}</td></tr>
+    </table>
+
+    <p class="justify" style="margin-top:8px;">Demikian surat ini kami buat dengan sebenar-benarnya dan mohon diperhatikan, atas rekomendasi pindah rayon dari wilayah Dapodik (Dinas Pendidikan) Kabupaten Bekasi.</p>
+
+    <table style="width:100%;margin-top:24pt;">
+      <tr><td style="width:55%;padding:0 4px;"></td><td style="padding:0 4px;">Kepala SDN Sukamahi 03,</td></tr>
+      <tr><td style="padding:0 4px;"></td><td style="padding:0 4px;"><br/><br/><br/><br/><br/></td></tr>
+      <tr>
+        <td style="padding:0 4px;"></td>
+        <td style="padding:0 4px;">
+          <div class="bold underline" style="line-height:100%;margin:0;padding:0;">${esc(namaKepsekMutasi())}</div>
+          <div style="line-height:100%;margin:0;padding:0;">NIP. ${esc(nipKepsekMutasi())}</div>
+        </td>
+      </tr>
+    </table>
+    </div>`;
+}
+
+function generateWordKeluar(d, jenis = 'pindah') {
+  const rekomendasi = jenis === 'rekomendasi';
+  const html = rekomendasi ? htmlSuratRekomendasiKeluar(d) : htmlSuratKeluar(d);
+  const nama = (d.nama_siswa || 'siswa').replace(/[^\w]+/g, '-');
+  downloadAsWord(html, (rekomendasi ? 'Surat-Rekomendasi-Dinas-' : 'Surat-Mutasi-Keluar-') + nama + '.doc');
 }
 
 /* ==========================================================
@@ -1111,8 +1269,10 @@ function printMasuk(d) {
   openPrintWindow(htmlSuratMasuk(d), 'Surat Mutasi Masuk - ' + (d.nama_siswa || ''));
 }
 
-function printKeluar(d) {
-  openPrintWindow(htmlSuratKeluar(d), 'Surat Mutasi Keluar - ' + (d.nama_siswa || ''));
+function printKeluar(d, jenis = 'pindah') {
+  const rekomendasi = jenis === 'rekomendasi';
+  const html = rekomendasi ? htmlSuratRekomendasiKeluar(d) : htmlSuratKeluar(d);
+  openPrintWindow(html, (rekomendasi ? 'Surat Permohonan Rekomendasi - ' : 'Surat Mutasi Keluar - ') + (d.nama_siswa || ''));
 }
 
 /* ==========================================================
