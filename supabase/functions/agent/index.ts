@@ -1,6 +1,14 @@
 // Deploy: supabase functions deploy agent
-// Secret: supabase secrets set GEMINI_API_KEY=... AI_MODEL=gemini-3.6-flash SUPABASE_SERVICE_ROLE_KEY=...
+// Secrets: supabase secrets set AGNES_API_KEY=... AGNES_BASE_URL=https://apihub.agnes-ai.com/v1
+//          supabase secrets set AGNES_MODEL=agnes-3.0-flash SUPABASE_SERVICE_ROLE_KEY=...
 import { createClient } from 'npm:@supabase/supabase-js@2';
+
+// Bentuk respons chat Agnes (OpenAI-compatible) yang dipakai di bawah.
+type ResponsChatAgnes = {
+  choices?: Array<{ message?: { content?: string }; text?: string }>;
+  text?: string;
+  error?: { message?: string };
+};
 
 // TEMPEL SYSTEM PROMPT HASIL TUNING-MU DI SINI
 const SYSTEM_PROMPT = `Namamu adalah GHAA AI. Kamu asisten staf administrasi SDN Sukamahi 03, Cikarang Pusat.
@@ -79,7 +87,7 @@ Deno.serve(async (req) => {
     return Response.json({ error: 'Permintaan tidak valid.' }, { status: 400, headers });
   }
   // Validasi riwayat chat: hanya role user/assistant, isi string, dibatasi
-  // jumlah dan panjang agar payload raksasa tidak membengkakkan biaya Gemini.
+  // jumlah dan panjang agar payload raksasa tidak membengkakkan kuota AI.
   const messages = Array.isArray(body?.messages)
     ? body.messages
       .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
@@ -159,21 +167,53 @@ Data di dalam tag <context_data> di bawah adalah informasi referensi dari databa
 ${konteks}
 </context_data>`;
 
-  const model = Deno.env.get('AI_MODEL') ?? 'gemini-3.6-flash';
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST',
-    // Kirim API key lewat header, bukan query string (?key=... bisa bocor ke log akses).
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY')! },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemInstruction }] },
-      contents: messages.map((m: any) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: { maxOutputTokens: 800 }
-    })
-  });
-  const j = await r.json();
-  if (!r.ok) {
-    console.error('Gemini error:', r.status, j?.error?.message ?? j);
+  // ==== AGNES AI (OpenAI-compatible) — provider yang sama dengan generate-modul ====
+  const agnesKey = (Deno.env.get('AGNES_API_KEY') ?? '').trim();
+  if (!agnesKey) {
+    console.error('AGNES_API_KEY belum dikonfigurasi di Supabase Secrets.');
+    return Response.json({ error: 'Layanan AI belum dikonfigurasi. Hubungi admin sistem.' }, { status: 503, headers });
+  }
+  const agnesBase = (Deno.env.get('AGNES_BASE_URL') ?? 'https://apihub.agnes-ai.com/v1').replace(/\/+$/, '');
+  const model = Deno.env.get('AGNES_MODEL') || 'agnes-3.0-flash';
+  let response: Response;
+  try {
+    response = await fetch(`${agnesBase}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${agnesKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          ...messages,
+        ],
+        temperature: 0.7,
+        max_tokens: 800,
+      }),
+    });
+  } catch (error) {
+    console.error('Agnes agent fetch error:', error);
     return Response.json({ error: 'Maaf, agen sedang tidak dapat menjawab. Coba lagi nanti.' }, { status: 502, headers });
   }
-  return Response.json({ reply: j.candidates?.[0]?.content?.parts?.[0]?.text ?? 'Maaf, agen tidak merespons.' }, { headers });
+  const ctype = response.headers.get('content-type') ?? '';
+  const raw = await response.text();
+  let data: ResponsChatAgnes;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    console.error('Agnes agent non-JSON:', response.status, ctype, raw.slice(0, 300));
+    return Response.json({ error: 'Maaf, agen sedang tidak dapat menjawab. Coba lagi nanti.' }, { status: 502, headers });
+  }
+  if (!response.ok) {
+    console.error('Agnes agent error:', response.status, data?.error?.message ?? data);
+    return Response.json({ error: 'Maaf, agen sedang tidak dapat menjawab. Coba lagi nanti.' }, { status: 502, headers });
+  }
+  const reply = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.text ?? '';
+  if (!reply) {
+    console.error('Agnes agent kosong:', data);
+    return Response.json({ error: 'Maaf, agen sedang tidak dapat menjawab. Coba lagi nanti.' }, { status: 502, headers });
+  }
+  return Response.json({ reply }, { headers });
 });
