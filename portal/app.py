@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 from datetime import datetime
 from functools import wraps
@@ -260,9 +261,20 @@ if not firebase_admin._apps:
 #   4. Semua route lain dilindungi decorator @wajib_login.
 
 PORTAL_SESI_NAMA = "sesi_portal"
-PORTAL_SESI_UMUR = 8 * 3600  # 8 jam
+# H2 (audit 27 Des 2026): default 2 jam (sebelumnya 8 jam) supaya dampak sesi
+# yang belum ter-revoke kecil; sesuaikan via env PORTAL_SESI_UMUR (detik).
+# Revokasi aktif: akun yang dinonaktifkan admin terpotong lewat cek berkala
+# sesi_dicabut() di bawah (cache sukses 5 menit + batas stale 30 menit).
+PORTAL_SESI_UMUR = int(os.getenv("PORTAL_SESI_UMUR", "7200"))
 # Role yang diizinkan membuka portal (dari tabel profiles).
+# Catatan: 'kepsek' sengaja tidak termasuk (audit R6 — diskusikan terpisah).
 ROLE_PORTAL_DIIZINKAN = {"admin", "guru", "pegawai"}
+# H1 (audit 27 Des 2026): daftar ini kini juga menjadi allowlist CSRF STATIS
+# (cek_asal_post). Memuat domain admin app DAN domain portal produksi
+# (admin-sdn-sukamahi-03-bdlh.vercel.app); POST dari halaman portal selalu
+# same-origin sehingga tercakup. JANGAN kembali memakai request.host —
+# header Host bisa dipalsukan penyerang (bypass CSRF). Perluas via env
+# PORTAL_ALLOWED_ORIGINS (dipisah koma) bila ada origin baru.
 ASAL_ADMIN = [
     "admin-sdn-sukamahi-03.vercel.app",
     "admin-sdn-sukamahi-03-bdlh.vercel.app",
@@ -402,12 +414,110 @@ def baca_sesi():
     }
 
 
+# ---------------------------------------------------------------------------
+# H2 (audit 27 Des 2026): REVOKASI SESI — cek berkala profiles.is_active/role.
+# Flask memanggil Edge Function verify-session (server-to-server, gerbang
+# X-Portal-Key; kunci service_role tetap di Supabase, TIDAK di Vercel).
+# Strategi:
+#   - Hasil sukses dicache per UID selama PORTAL_VERIFIKASI_UMUR detik.
+#   - Gagal jaringan: fail-open, DITOLAK bila verifikasi sukses terakhir
+#     sudah lebih lama dari PORTAL_VERIFIKASI_STALE (gangguan panjang tidak
+#     boleh menggendarkan revokasi tanpa batas).
+#   - Profil tak ditemukan / is_active=false / role di luar whitelist /
+#     role berubah sejak SSO -> kuki dicabut, redirect ke /sso.
+# ---------------------------------------------------------------------------
+PORTAL_VERIFIKASI_UMUR = int(os.getenv("PORTAL_VERIFIKASI_UMUR", "300"))    # 5 menit
+PORTAL_VERIFIKASI_STALE = int(os.getenv("PORTAL_VERIFIKASI_STALE", "1800")) # 30 menit
+_cache_profil = {}
+_kunci_cache_profil = threading.Lock()
+
+
+def _verifikasi_profil(uid: str):
+    """Kembalikan (ts, is_active, role) dari verify-session; None bila gagal jaring."""
+    if not SUPABASE_URL:
+        return None
+    try:
+        r = requests.post(
+            f"{SUPABASE_URL}/functions/v1/verify-session",
+            headers={
+                "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+                "X-Portal-Key": os.getenv("PORTAL_SECRET", "").strip(),
+                "Content-Type": "application/json",
+            },
+            json={"uid": uid},
+            timeout=15,
+        )
+        if not r.ok:
+            return None
+        d = r.json()
+        if not isinstance(d, dict) or "is_active" not in d:
+            return None
+        return int(time.time()), bool(d["is_active"]), str(d.get("role") or "")
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def _penilaian_status(aktif: bool, role_db: str, sesi: dict) -> bool:
+    """True = sesi harus dicabut."""
+    if not aktif:
+        return True
+    if role_db and role_db not in ROLE_PORTAL_DIIZINKAN:
+        return True
+    if role_db and sesi.get("role") and role_db != sesi["role"]:
+        # Role berubah sejak SSO -> paksa SSO ulang agar kuki ikut diperbarui
+        # (termasuk data tanda tangan yang diambil sekali saat SSO).
+        return True
+    return False
+
+
+def sesi_dicabut(sesi: dict) -> bool:
+    """Cek berkala revokasi untuk sesi yang sudah dibaca (baca_sesi sukses)."""
+    uid = str(sesi.get("uid") or "")
+    if not uid:
+        return True
+    now = time.time()
+    with _kunci_cache_profil:
+        entri = _cache_profil.get(uid)
+    if entri and entri[3] and (now - entri[0]) < PORTAL_VERIFIKASI_UMUR:
+        # Cache sukses masih segar -- tanpa panggil jaring.
+        return _penilaian_status(entri[1], entri[2], sesi)
+    hasil = _verifikasi_profil(uid)
+    if hasil is not None:
+        with _kunci_cache_profil:
+            _cache_profil[uid] = (hasil[0], hasil[1], hasil[2], True)
+        return _penilaian_status(hasil[1], hasil[2], sesi)
+    # Gagal jaring: fail-open dengan batas stale.
+    with _kunci_cache_profil:
+        entri = _cache_profil.get(uid)
+    terakhir = entri[0] if (entri and entri[3]) else None
+    if terakhir is None:
+        # Sesi baru dari SSO (is_active sudah terverifikasi di situ);
+        # izinkan sampai cache terisi.
+        return False
+    return (now - terakhir) > PORTAL_VERIFIKASI_STALE
+
+
+def cabut_kuki_sesi():
+    """Redirect ke /sso sambil menghapus kuki sesi (revokasi)."""
+    respons = redirect(url_for("sso"))
+    produksi = bool(os.getenv("VERCEL"))
+    kw = dict(path="/", samesite="None" if produksi else "Lax", secure=produksi)
+    try:
+        respons.delete_cookie(PORTAL_SESI_NAMA, partitioned=True, **kw)
+    except TypeError:
+        respons.delete_cookie(PORTAL_SESI_NAMA, **kw)
+    return respons
+
+
 def wajib_login(view):
     @wraps(view)
     def dibungkus(*args, **kwargs):
         sesi = baca_sesi()
         if not sesi:
             return redirect(url_for("sso"))
+        if sesi_dicabut(sesi):
+            print(f"[portal] sesi dicabut untuk uid={sesi.get('uid')}")
+            return cabut_kuki_sesi()
         g.sesi = sesi
         return view(*args, **kwargs)
     return dibungkus
@@ -415,7 +525,13 @@ def wajib_login(view):
 
 @app.before_request
 def cek_asal_post():
-    """Proteksi CSRF: permintaan pengubah data wajib berasal dari asal tepercaya."""
+    """Proteksi CSRF: permintaan pengubah data wajib dari origin tepercaya.
+
+    H1 (audit 27 Des 2026): allowlist STATIS. request.host dihapus dari
+    perbandingan karena header Host bisa dipalsukan penyerang (bypass via
+    raw HTTP). ASAL_ADMIN memuat domain admin app + domain portal produksi;
+    POST dari halaman portal selalu same-origin sehingga tercakup.
+    """
     if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
         return None
     asal = request.headers.get("Origin") or request.headers.get("Referer")
@@ -425,9 +541,12 @@ def cek_asal_post():
         host = urlsplit(asal).netloc.lower()
     except ValueError:
         return Response("Permintaan ditolak: asal permintaan tidak valid.", 403)
-    diizinkan = {request.host.lower(), *ASAL_ADMIN}
+    diizinkan = {d.lower() for d in ASAL_ADMIN}
+    diizinkan |= {
+        h for h in (x.strip().lower() for x in os.getenv("PORTAL_ALLOWED_ORIGINS", "").split(",")) if h
+    }
     if not os.getenv("VERCEL"):
-        # Pengembangan lokal: admin bisa jalan di port mana pun.
+        # Pengembangan lokal: admin/portal bisa jalan di port mana pun.
         if host.startswith("localhost:") or host.startswith("127.0.0.1:"):
             return None
     if host not in diizinkan:
