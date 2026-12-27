@@ -394,13 +394,13 @@ function f1Render() {
           <input id="f1-periode" type="month" value="${esc(f1Periode)}"
             class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal"></label>
         <button id="f1-hitung" title="Hitung ulang dari Database Siswa dan data Mutasi"
-          class="${S_BTN_O}">Hitung ulang</button>
+          class="${S_TAB_KELAS}">Hitung ulang</button>
         <button id="f1-simpan"
           class="${S_BTN}">Simpan</button>
         <button id="f1-cetak"
-          class="${S_BTN_O}">Cetak (F4)</button>
+          class="${S_TAB_NAIK}">Cetak (F4)</button>
         <button id="f1-unduh-pdf"
-          class="${S_BTN}">Unduh PDF (F4)</button>
+          class="${S_BTN_UNG}">Unduh PDF (F4)</button>
         <button id="f1-excel"
           class="${S_BTN_O}">Unduh Excel</button>
       </div>

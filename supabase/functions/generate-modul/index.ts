@@ -9,6 +9,22 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+// Bentuk respons Agnes yang dipakai di bawah (OpenAI-compatible).
+type GalatApi = { error?: { message?: string } };
+
+interface ResponsGambar extends GalatApi {
+  data?: Array<{ b64_json?: string }>;
+}
+
+interface ResponsTeks extends GalatApi {
+  choices?: Array<{
+    message?: { content?: string };
+    text?: string;
+  }>;
+  text?: string;
+  usage?: unknown;
+}
+
 // Domain yang boleh memanggil function ini. Domain lokal sengaja tidak
 // dimasukkan ke produksi; bila perlu (mis. staging), isi secret
 // ALLOWED_ORIGINS dengan daftar origin dipisah koma.
@@ -139,7 +155,7 @@ Deno.serve(async (req: Request) => {
       });
       const ctype = response.headers.get('content-type') ?? '';
       const raw = await response.text();
-      let data: any;
+      let data: ResponsGambar;
       try {
         data = JSON.parse(raw);
       } catch {
@@ -179,7 +195,7 @@ Deno.serve(async (req: Request) => {
     });
     const ctype = response.headers.get('content-type') ?? '';
     const raw = await response.text();
-    let data: any;
+    let data: ResponsTeks;
     try {
       data = JSON.parse(raw);
     } catch {

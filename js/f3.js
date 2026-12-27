@@ -140,9 +140,9 @@ function f3Render() {
         <label class="text-sm font-semibold">Bulan
           <input id="f3-periode" type="month" value="${esc(f3Periode)}" class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal">
         </label>
-        <button id="f3-hitung" class="${S_BTN_O}">Hitung ulang</button>
+        <button id="f3-hitung" class="${S_TAB_KELAS}">Hitung ulang</button>
         <button id="f3-simpan" class="${S_BTN}">Simpan</button>
-        <button id="f3-cetak" class="${S_BTN_O}">Cetak (F4)</button>
+        <button id="f3-cetak" class="${S_TAB_NAIK}">Cetak (F4)</button>
         <button id="f3-excel" class="${S_BTN_O}">Unduh Excel</button>
       </div>
     </article>
