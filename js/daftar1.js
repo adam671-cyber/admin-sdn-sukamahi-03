@@ -394,15 +394,15 @@ function f1Render() {
           <input id="f1-periode" type="month" value="${esc(f1Periode)}"
             class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal"></label>
         <button id="f1-hitung" title="Hitung ulang dari Database Siswa dan data Mutasi"
-          class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-3 py-2 hover:bg-hijau hover:text-white">Hitung ulang</button>
+          class="${S_BTN_O}">Hitung ulang</button>
         <button id="f1-simpan"
-          class="rounded-lg bg-hijau text-white text-sm font-semibold px-4 py-2 hover:bg-ink">Simpan</button>
+          class="${S_BTN}">Simpan</button>
         <button id="f1-cetak"
-          class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-4 py-2 hover:bg-hijau hover:text-white">Cetak (F4)</button>
+          class="${S_BTN_O}">Cetak (F4)</button>
         <button id="f1-unduh-pdf"
-          class="rounded-lg bg-hijau text-white text-sm font-semibold px-4 py-2 hover:bg-ink">Unduh PDF (F4)</button>
+          class="${S_BTN}">Unduh PDF (F4)</button>
         <button id="f1-excel"
-          class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-4 py-2 hover:bg-hijau hover:text-white">Unduh Excel</button>
+          class="${S_BTN_O}">Unduh Excel</button>
       </div>
       ${f1Peringatan ? `<p class="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">${esc(f1Peringatan)}</p>` : ''}
       ${catatan ? `<p class="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">${esc(catatan)}</p>` : ''}

@@ -140,10 +140,10 @@ function f3Render() {
         <label class="text-sm font-semibold">Bulan
           <input id="f3-periode" type="month" value="${esc(f3Periode)}" class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal">
         </label>
-        <button id="f3-hitung" class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-3 py-2 hover:bg-hijau hover:text-white">Hitung ulang</button>
-        <button id="f3-simpan" class="rounded-lg bg-hijau text-white text-sm font-semibold px-4 py-2 hover:bg-ink">Simpan</button>
-        <button id="f3-cetak" class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-4 py-2 hover:bg-hijau hover:text-white">Cetak (F4)</button>
-        <button id="f3-excel" class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-4 py-2 hover:bg-hijau hover:text-white">Unduh Excel</button>
+        <button id="f3-hitung" class="${S_BTN_O}">Hitung ulang</button>
+        <button id="f3-simpan" class="${S_BTN}">Simpan</button>
+        <button id="f3-cetak" class="${S_BTN_O}">Cetak (F4)</button>
+        <button id="f3-excel" class="${S_BTN_O}">Unduh Excel</button>
       </div>
     </article>
     <div class="f3-wrap rounded-xl bg-white p-2">${f3HtmlPreview(f3Laporan)}</div>`;

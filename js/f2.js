@@ -177,11 +177,11 @@ function f2Render() {
         <label class="text-sm font-semibold">Bulan
           <input id="f2-periode" type="month" value="${esc(f2Periode)}" class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal">
         </label>
-        <button id="f2-hitung" class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-3 py-2 hover:bg-hijau hover:text-white">Hitung ulang</button>
-        <button id="f2-simpan" class="rounded-lg bg-hijau text-white text-sm font-semibold px-4 py-2 hover:bg-ink">Simpan</button>
-        <button id="f2-cetak" class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-4 py-2 hover:bg-hijau hover:text-white">Cetak (F4)</button>
-        <button id="f2-pdf" class="rounded-lg bg-hijau text-white text-sm font-semibold px-4 py-2 hover:bg-ink">Unduh PDF (F4)</button>
-        <button id="f2-excel" class="rounded-lg border border-hijau text-hijau text-sm font-semibold px-4 py-2 hover:bg-hijau hover:text-white">Unduh Excel</button>
+        <button id="f2-hitung" class="${S_BTN_O}">Hitung ulang</button>
+        <button id="f2-simpan" class="${S_BTN}">Simpan</button>
+        <button id="f2-cetak" class="${S_BTN_O}">Cetak (F4)</button>
+        <button id="f2-pdf" class="${S_BTN}">Unduh PDF (F4)</button>
+        <button id="f2-excel" class="${S_BTN_O}">Unduh Excel</button>
       </div>
     </article>
     <div class="f2-wrap rounded-xl bg-white p-2">
