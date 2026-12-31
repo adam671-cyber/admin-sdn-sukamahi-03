@@ -3,6 +3,19 @@
 //          supabase secrets set AGNES_MODEL=agnes-3.0-flash SUPABASE_SERVICE_ROLE_KEY=...
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+const rateBuckets = new Map<string, number[]>();
+function allowRate(key: string, max = 20, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) {
+    rateBuckets.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return true;
+}
+
 // Bentuk respons chat Agnes (OpenAI-compatible) yang dipakai di bawah.
 type ResponsChatAgnes = {
   choices?: Array<{ message?: { content?: string }; text?: string }>;
@@ -68,6 +81,10 @@ Deno.serve(async (req) => {
 
   const { data: staf } = await sbAuth.from('staf').select('user_id').eq('user_id', user.id).maybeSingle();
   if (!staf) return Response.json({ error: 'Akun belum terdaftar sebagai staf.' }, { status: 403, headers });
+
+  if (!allowRate(user.id)) {
+    return Response.json({ error: 'Terlalu banyak permintaan. Silakan tunggu sebentar.' }, { status: 429, headers });
+  }
 
   const isAdmin = profil.role === 'admin';
 

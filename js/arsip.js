@@ -2,6 +2,14 @@
 const ARSIP_BUCKET = 'arsip';
 const ARSIP_MAKS_MB = 10;
 const ARSIP_EKSTENSI_OK = ['pdf', 'xls', 'xlsx', 'csv', 'doc', 'docx'];
+const ARSIP_MIME_OK = [
+  'application/pdf',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
 
 let daftarArsip = [], arsipTerpilih = null;
 
@@ -48,7 +56,9 @@ async function unggahArsip() {
   if (!file) return alert('Pilih file terlebih dahulu.');
   const tolak = (pesan) => { input.value = ''; alert(pesan); };
   const ekstensi = (file.name.split('.').pop() || '').toLowerCase();
-  if (!ARSIP_EKSTENSI_OK.includes(ekstensi)) return tolak('Format harus PDF, Excel, CSV, atau Word.');
+  if (!ARSIP_EKSTENSI_OK.includes(ekstensi) || (file.type && !ARSIP_MIME_OK.includes(file.type))) {
+    return tolak('Format harus PDF, Excel, CSV, atau Word.');
+  }
   if (file.size === 0) return tolak('File kosong.');
   if (file.size > ARSIP_MAKS_MB * 1048576) return tolak('Ukuran file maksimal ' + ARSIP_MAKS_MB + ' MB. File ini ' + ukuran(file.size) + '.');
   const tahun = Number($('#a-tahun').value);

@@ -115,11 +115,32 @@ def _post_edge(payload, timeout=240):
         timeout=timeout
     )
     if not response.ok:
-        raise RuntimeError(f"Edge Function error: {response.status_code} - {response.text}")
+        print(f"[portal] Edge Function error: {response.status_code} - {response.text[:500]}")
+        raise RuntimeError("Layanan AI sedang mengalami gangguan. Silakan coba lagi beberapa saat lagi.")
     data = response.json()
     if 'error' in data:
-        raise RuntimeError(f"AI error: {data['error']}")
+        print(f"[portal] AI error payload: {str(data['error'])[:500]}")
+        raise RuntimeError("Layanan AI sedang mengalami gangguan. Silakan coba lagi beberapa saat lagi.")
     return data
+
+_ai_rate_lock = threading.Lock()
+_ai_rate_hits = {}
+
+def _cek_batas_ai(kunci, maks=10, jendela_detik=60):
+    """Batas laju in-memory per user/IP (best-effort per instance Vercel)."""
+    sekarang = time.monotonic()
+    with _ai_rate_lock:
+        riwayat = [t for t in _ai_rate_hits.get(kunci, []) if sekarang - t < jendela_detik]
+        if len(riwayat) >= maks:
+            _ai_rate_hits[kunci] = riwayat
+            return False
+        riwayat.append(sekarang)
+        _ai_rate_hits[kunci] = riwayat
+        if len(_ai_rate_hits) > 500:
+            kadaluarsa = [k for k, v in _ai_rate_hits.items() if not v or sekarang - v[-1] >= jendela_detik]
+            for k in kadaluarsa:
+                _ai_rate_hits.pop(k, None)
+        return True
 
 def call_ai_via_supabase(prompt, temperature=0.7,
                          max_output_tokens=4096, timeout=140):
@@ -224,7 +245,7 @@ def generate_dokumen_per_section(daftar_section, temperature=0.7):
             )
             if bagian_selesai:
                 return "\n\n".join(bagian_selesai) + "\n\n" + peringatan, peringatan
-            return f"Gagal menghasilkan dokumen. Error: {e}", None
+            return "Gagal menghasilkan dokumen. Silakan coba lagi beberapa saat lagi.", None
         print(f"[portal] section '{judul}' selesai dalam {time.time() - mulai:.0f}s")
         bagian_selesai.append(teks)
         konteks = "\n\n".join(bagian_selesai)
@@ -666,6 +687,11 @@ def dashboard():
     gambar_urls = []
 
     if request.method == 'POST':
+        kunci_rate = (g.sesi.get('uid') if hasattr(g, 'sesi') and g.sesi else None) or request.remote_addr or 'anon'
+        if not _cek_batas_ai(f"dashboard:{kunci_rate}"):
+            hasil = "Permintaan terlalu cepat. Silakan tunggu sebentar lalu coba lagi."
+            return render_template('dashboard.html', hasil=hasil, form_data=form_data, gambar_urls=gambar_urls), 429
+
         mapel = request.form.get('mapel', '')
         jenjang = request.form.get('jenjang', '')
         topik = request.form.get('topik', '')
@@ -948,7 +974,8 @@ def dashboard():
             else:
                 pass
         except Exception as e:
-            hasil = f"Gagal menghasilkan dokumen. Error: {e}"
+            print(f"[portal] dashboard gagal: {e}")
+            hasil = "Gagal menghasilkan dokumen. Silakan coba lagi beberapa saat lagi."
 
     return render_template('dashboard.html', hasil=hasil, form_data=form_data, gambar_urls=gambar_urls)
 
@@ -962,6 +989,11 @@ def kurikulum():
     form_data = {}
 
     if request.method == 'POST':
+        kunci_rate = (g.sesi.get('uid') if hasattr(g, 'sesi') and g.sesi else None) or request.remote_addr or 'anon'
+        if not _cek_batas_ai(f"kurikulum:{kunci_rate}"):
+            hasil = "Permintaan terlalu cepat. Silakan tunggu sebentar lalu coba lagi."
+            return render_template('kurikulum.html', hasil=hasil, form_data=form_data), 429
+
         mapel = request.form.get('mapel')
         jenjang = request.form.get('jenjang')
         topik = request.form.get('topik')
@@ -1075,7 +1107,8 @@ def kurikulum():
                 print(f"Gagal menyimpan ke Firestore: {err_db}")
 
         except Exception as e:
-            hasil = f"Gagal menghasilkan dokumen kurikulum. Error: {e}"
+            print(f"[portal] kurikulum gagal: {e}")
+            hasil = "Gagal menghasilkan dokumen kurikulum. Silakan coba lagi beberapa saat lagi."
 
     return render_template('kurikulum.html', hasil=hasil, form_data=form_data)
 

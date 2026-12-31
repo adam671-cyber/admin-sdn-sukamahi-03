@@ -59,13 +59,26 @@ function cocokRahasia(a: string, b: string): boolean {
   return selisih === 0;
 }
 
-async function terautorisasi(req: Request): Promise<boolean> {
+const rateBuckets = new Map<string, number[]>();
+function allowRate(key: string, max = 30, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (hits.length >= max) {
+    rateBuckets.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return true;
+}
+
+async function terautorisasi(req: Request): Promise<string | null> {
   const bearer = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
   // Jalur 1: secret bersama dari Flask (server-to-server)
   const portalSecret = Deno.env.get('PORTAL_SECRET') ?? '';
   if (portalSecret) {
     const dikirim = req.headers.get('X-Portal-Key') ?? '';
-    if (cocokRahasia(dikirim, portalSecret)) return true;
+    if (cocokRahasia(dikirim, portalSecret)) return 'portal';
   }
   // Jalur 2: JWT user login Supabase (pemanggil dari aplikasi admin)
   if (bearer) {
@@ -75,7 +88,7 @@ async function terautorisasi(req: Request): Promise<boolean> {
       { global: { headers: { Authorization: `Bearer ${bearer}` } } },
     );
     const { data: { user } } = await sbAuth.auth.getUser();
-    if (!user) return false;
+    if (!user) return null;
     // Akun yang dinonaktifkan admin tidak boleh memakai kuota AI meskipun
     // JWT-nya masih valid (Supabase Auth tidak tahu kolom profiles.is_active).
     const { data: profil, error: profilErr } = await sbAuth
@@ -83,14 +96,14 @@ async function terautorisasi(req: Request): Promise<boolean> {
       .select('role,is_active')
       .eq('id', user.id)
       .maybeSingle();
-    if (profilErr || !profil || profil.is_active !== true) return false;
-    if (!['admin', 'guru'].includes(profil.role)) return false;
+    if (profilErr || !profil || profil.is_active !== true) return null;
+    if (!['admin', 'guru'].includes(profil.role)) return null;
     // Hanya staf terdaftar yang boleh memakai kuota AI lewat jalur JWT —
     // tanpa ini akun apa pun yang login bisa menguras kuota/biaya API.
     const { data: staf } = await sbAuth.from('staf').select('user_id').eq('user_id', user.id).maybeSingle();
-    return !!staf;
+    return staf ? user.id : null;
   }
-  return false;
+  return null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -102,8 +115,13 @@ Deno.serve(async (req: Request) => {
   }
 
   // Gerbang autentikasi — tanpa ini fungsi bisa dipakai siapa pun dengan anon key.
-  if (!(await terautorisasi(req))) {
+  const caller = await terautorisasi(req);
+  if (!caller) {
     return Response.json({ error: 'Belum login. Kirim JWT user atau header X-Portal-Key yang sah.' }, { status: 401, headers });
+  }
+  const maxPerMin = caller === 'portal' ? 60 : 30;
+  if (!allowRate(caller, maxPerMin)) {
+    return Response.json({ error: 'Terlalu banyak permintaan. Silakan tunggu sebentar.' }, { status: 429, headers });
   }
 
   try {

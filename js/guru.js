@@ -60,8 +60,9 @@ async function muatDaftar() {
 
 function validTtd(file) {
   if (!file || !file.size) return null;
-  const okTipe = file.type === 'image/png' || /\.png$/i.test(file.name || '');
-  if (!okTipe) throw new Error('Tanda tangan hanya boleh file PNG.');
+  const okExt = /\.png$/i.test(file.name || '');
+  const okMime = !file.type || file.type === 'image/png';
+  if (!okExt || !okMime) throw new Error('Tanda tangan hanya boleh file PNG.');
   if (file.size > TTD_MAX) throw new Error('Ukuran tanda tangan maksimal 2 MB.');
   return file;
 }
