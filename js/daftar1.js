@@ -66,20 +66,7 @@ function f1TanggalDefault(bulan, tahun) {
   return `${tahun}-${f1Pad(bulan)}-${f1Pad(akhir)}`;
 }
 async function f1CariHariKerjaTerakhir(bulan, tahun) {
-  const periode = `${tahun}-${f1Pad(bulan)}`;
-  let libur = new Map();
-  if (typeof liburBulan === 'function') {
-    try { libur = await liburBulan(periode); } catch { libur = new Map(); }
-  }
-  const akhir = new Date(tahun, bulan, 0).getDate();
-  for (let d = akhir; d >= 1; d--) {
-    const iso = `${periode}-${f1Pad(d)}`;
-    const hari = new Date(iso + 'T00:00:00').getDay();
-    if (hari === 0 || hari === 6) continue;
-    if (libur instanceof Map && libur.has(iso)) continue;
-    return iso;
-  }
-  return f1TanggalDefault(bulan, tahun);
+  return tanggalKerjaTerakhir(bulan, tahun);
 }
 async function f1MuatTanggalTerakhir() {
   const { bulan, tahun } = f1Bagian(f1Periode);
@@ -217,12 +204,9 @@ function f1Normalisasi(data, bulan, tahun) {
   const footerBackend = footerDariIdentitas(f1Identitas);
   const agamaTersimpan = f1DistribusiAdaIsi(d.agama);
   const pekerjaanTersimpan = f1DistribusiAdaIsi(d.pekerjaan);
-  const tanggalKerja = f1TanggalTerakhir || f1TanggalDefault(bulan, tahun);
-  const tanggalAkhirKalender = f1TanggalDefault(bulan, tahun);
-  let tanggalTtd = footerTersimpan.tanggal || tanggalKerja;
-  if (!footerTersimpan.tanggal || footerTersimpan.tanggal === tanggalAkhirKalender) {
-    tanggalTtd = tanggalKerja;
-  }
+  // Tanggal TTD selalu mengikuti tanggal kerja terakhir bulan terpilih agar
+  // snapshot lama tidak menahan tanggal mundur (mis. 23 Desember).
+  const tanggalTtd = f1TanggalTerakhir || f1TanggalDefault(bulan, tahun);
   let tempatTtd = footerTersimpan.tempat || footerBackend.tempat || '';
   if (!tempatTtd || tempatTtd.trim().toLowerCase() === 'bekasi') {
     tempatTtd = footerBackend.tempat || 'Cikarang Pusat';

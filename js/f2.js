@@ -25,20 +25,7 @@ function f2Bagian(periode) {
 const f2BulanNama = (b) => F2_BULAN[b - 1] || '';
 const f2TanggalDefault = (bulan, tahun) => `${tahun}-${f2Pad(bulan)}-${f2Pad(new Date(tahun, bulan, 0).getDate())}`;
 async function f2CariHariKerjaTerakhir(bulan, tahun) {
-  const periode = `${tahun}-${f2Pad(bulan)}`;
-  let libur = new Map();
-  if (typeof liburBulan === 'function') {
-    try { libur = await liburBulan(periode); } catch { libur = new Map(); }
-  }
-  const akhir = new Date(tahun, bulan, 0).getDate();
-  for (let d = akhir; d >= 1; d--) {
-    const iso = `${periode}-${f2Pad(d)}`;
-    const hari = new Date(iso + 'T00:00:00').getDay();
-    if (hari === 0 || hari === 6) continue;
-    if (libur instanceof Map && libur.has(iso)) continue;
-    return iso;
-  }
-  return f2TanggalDefault(bulan, tahun);
+  return tanggalKerjaTerakhir(bulan, tahun);
 }
 async function f2MuatTanggalTerakhir() {
   const { bulan, tahun } = f2Bagian(f2Periode);
@@ -298,7 +285,7 @@ function f2TTDHTML(id) {
         <div class="f2-nip">NIP. ${esc(id.pengawas_nip || '')}</div>
       </div>
       <div>
-        <div>${esc(id.kecamatan || '')}, ${esc(f2TanggalID(tanggal))}</div>
+        <div>${esc(id.kabupaten || '')},${esc(f2TanggalID(tanggal))}</div>
         <div class="f2-baris-tengah" aria-hidden="true"></div>
         <div class="f2-baris-tengah">Kepala ${esc(id.nama_sekolah || '')}</div>
         <div class="f2-nama">${esc(id.kepsek_nama || '')}</div>
@@ -487,7 +474,7 @@ async function f2UnduhPDF() {
   pdf.text(id.pengawas_nama || '', 70, y + 28, { align: 'center' });
   pdf.setFont('times', 'normal');
   pdf.text(`NIP. ${id.pengawas_nip || ''}`, 70, y + 32, { align: 'center' });
-  pdf.text(`${id.kecamatan || ''}, ${f2TanggalID(f2TanggalTerakhir || f2TanggalDefault(bulan, tahun))}`, 257, y, { align: 'center' });
+  pdf.text(`${id.kabupaten || ''},${f2TanggalID(f2TanggalTerakhir || f2TanggalDefault(bulan, tahun))}`, 257, y, { align: 'center' });
   pdf.text(`Kepala ${id.nama_sekolah || ''}`, 257, y + 6, { align: 'center' });
   pdf.setFont('times', 'bold');
   pdf.text(id.kepsek_nama || '', 257, y + 28, { align: 'center' });
@@ -517,7 +504,8 @@ async function f2UnduhExcel() {
     i + 1, r.nama, r.nip, r.jk, r.ttl, r.agama, r.tetap, r.tidak_tetap, r.non_pns,
     r.gol, r.perkawinan, r.anak, r.masa_kerja, r.tmt, r.program, r.jurusan, r.tahun_lulus, r.tugas, r.jam,
   ]));
-  aoa.push([], ['Mengetahui :', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', `Kepala ${id.nama_sekolah || ''}`]);
+  aoa.push([], [`${id.kabupaten || ''},${f2TanggalID(f2TanggalTerakhir || f2TanggalDefault(bulan, tahun))}`]);
+  aoa.push(['Mengetahui :', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', `Kepala ${id.nama_sekolah || ''}`]);
   aoa.push(['Pengawas PAUD/SD', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
   aoa.push([id.kecamatan || '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
   aoa.push([], [id.pengawas_nama || '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', id.kepsek_nama || '']);

@@ -43,6 +43,52 @@ async function liburBulan(bln) {
   return m;
 }
 
+const liburNasionalCache = new Map();
+async function liburNasionalTahun(tahun) {
+  if (liburNasionalCache.has(tahun)) return liburNasionalCache.get(tahun);
+  const m = new Map();
+  try {
+    const r = await fetch(`https://date.nager.at/api/v3/publicholidays/${tahun}/ID`);
+    if (r.ok) {
+      (await r.json()).forEach((h) => {
+        const iso = String(h.date || '').slice(0, 10);
+        if (iso) m.set(iso, h.localName || h.name || 'Libur nasional');
+      });
+      liburNasionalCache.set(tahun, m);
+    }
+  } catch { /* offline: tetap jalan, hanya Sabtu-Minggu + manual */ }
+  return m;
+}
+
+/* Tanggal kerja terakhir untuk TTD laporan F1/F2/F3: Sabtu-Minggu, libur
+   nasional, dan tanggal merah manual localStorage. Entri absensi_libur
+   (mis. libur semester) sengaja tidak dipakai agar tanggal TTD tidak mundur
+   ke hari sebelum masa libur. */
+async function tanggalKerjaTerakhir(bulan, tahun) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const periode = `${tahun}-${pad(bulan)}`;
+  const libur = new Map();
+  try {
+    const semua = JSON.parse(localStorage.getItem('tanggal_merah') || '{}');
+    Object.entries(semua).forEach(([iso, ket]) => {
+      if (String(iso).startsWith(periode)) libur.set(iso, ket);
+    });
+  } catch { /* localStorage tidak tersedia */ }
+  const nasional = await liburNasionalTahun(tahun);
+  nasional.forEach((ket, iso) => {
+    if (iso.startsWith(periode) && !libur.has(iso)) libur.set(iso, ket);
+  });
+  const akhir = new Date(tahun, bulan, 0).getDate();
+  for (let d = akhir; d >= 1; d--) {
+    const iso = `${periode}-${pad(d)}`;
+    const hari = new Date(iso + 'T00:00:00').getDay();
+    if (hari === 0 || hari === 6) continue;
+    if (libur.has(iso)) continue;
+    return iso;
+  }
+  return `${periode}-${pad(akhir)}`;
+}
+
 async function muatAbsensi() {
   const bln = blnVal();
   if (!$('#a-bulan').value) $('#a-bulan').value = bln;

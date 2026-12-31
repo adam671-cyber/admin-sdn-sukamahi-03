@@ -52,22 +52,7 @@ function f3Bagian(periode) {
 const f3BulanNama = (b) => F3_BULAN[b - 1] || '';
 const f3TanggalDefault = (bulan, tahun) => `${tahun}-${f3Pad(bulan)}-${f3Pad(new Date(tahun, bulan, 0).getDate())}`;
 async function f3TanggalKerjaTerakhir(bulan, tahun) {
-  const periode = `${tahun}-${f3Pad(bulan)}`;
-  let libur = new Map();
-  try {
-    const semua = JSON.parse(localStorage.getItem('tanggal_merah') || '{}');
-    Object.entries(semua).forEach(([iso, ket]) => {
-      if (String(iso).startsWith(periode)) libur.set(iso, ket);
-    });
-  } catch { libur = new Map(); }
-  const akhir = new Date(tahun, bulan, 0).getDate();
-  for (let d = akhir; d >= 1; d--) {
-    const iso = `${tahun}-${f3Pad(bulan)}-${f3Pad(d)}`;
-    const hari = new Date(iso + 'T00:00:00').getDay();
-    if (libur instanceof Map && libur.has(iso)) continue;
-    if (hari !== 0 && hari !== 6) return iso;
-  }
-  return f3TanggalDefault(bulan, tahun);
+  return tanggalKerjaTerakhir(bulan, tahun);
 }
 function f3TanggalID(iso) {
   const s = String(iso || '').slice(0, 10);
