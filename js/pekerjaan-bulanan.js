@@ -36,6 +36,14 @@ let pbMuatToken = 0;
 const pbLiburNasionalCache = new Map();
 
 const pbBulanIni = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }).slice(0, 7);
+const pbHariIni = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+/* Cutoff centang: bulan lampau = seluruh bulan; bulan berjalan = s.d. hari ini;
+   bulan mendatang = tidak ada yang bisa diisi. */
+function pbCutoff(bln) {
+  if (bln > pbBulanIni()) return null;
+  if (bln < pbBulanIni()) return tglKey(bln, hariDiBulan(bln));
+  return pbHariIni();
+}
 const pbTabelBelumAda = (e) => !!e && (
   e.code === '42P01' || e.code === 'PGRST205' ||
   /does not exist|schema cache|Could not find the table/i.test(e.message || '')
@@ -123,7 +131,7 @@ function pbRenderShell() {
       <div class="flex flex-wrap items-end gap-2">
         <div class="mr-auto">
           <h2 class="font-extrabold text-lg">Daftar Pekerjaan Bulanan</h2>
-          <p class="text-xs text-ink/60 mt-0.5">Kontrol pekerjaan OB / Petugas Kebersihan. Klik kotak tanggal untuk memberi centang, klik lagi untuk menghapus.</p>
+          <p class="text-xs text-ink/60 mt-0.5">Kontrol pekerjaan OB / Petugas Kebersihan. Klik kotak tanggal sampai hari ini untuk memberi centang, klik lagi untuk menghapus. Tanggal setelah hari ini belum bisa diisi.</p>
         </div>
         <label class="text-sm font-semibold">Bulan
           <input id="pb-bulan" type="month" value="${esc(pbBulan)}"
@@ -178,6 +186,7 @@ function pbRenderTabel() {
   if (!el) return;
   const meta = pbMeta();
   const n = meta.n;
+  const cut = pbCutoff(pbBulan);
   const liburHari = (d) => pbHariLibur(tglKey(pbBulan, d));
   const headHari = Array.from({ length: n }, (_, i) => {
     const d = i + 1;
@@ -196,7 +205,13 @@ function pbRenderTabel() {
       }
       const key = (i + 1) + '|' + tgl;
       const cek = pbCentang.has(key);
-      hari += `<td class="pb-sel pb-bisa${cek ? ' pb-cek' : ''}" data-pb-tgl="${tgl}" data-pb-job="${i + 1}" title="Pekerjaan ${i + 1} · ${d} ${BULAN_ID[meta.m - 1]}" aria-label="Pekerjaan ${esc(nama)}, tanggal ${d}">${cek ? '✓' : ''}</td>`;
+      const bisa = !!cut && tgl <= cut;
+      const label = `Pekerjaan ${esc(nama)}, tanggal ${d} ${BULAN_ID[meta.m - 1]} ${meta.y}`;
+      if (bisa) {
+        hari += `<td class="pb-sel pb-bisa${cek ? ' pb-cek' : ''}" data-pb-tgl="${tgl}" data-pb-job="${i + 1}" title="Pekerjaan ${i + 1} · ${d} ${BULAN_ID[meta.m - 1]} ${meta.y}" aria-label="${label}">${cek ? '✓' : ''}</td>`;
+      } else {
+        hari += `<td class="pb-sel pb-kunci${cek ? ' pb-cek' : ''}" title="Belum bisa diisi (setelah hari ini) · ${d} ${BULAN_ID[meta.m - 1]} ${meta.y}" aria-label="${label}, belum bisa diisi" aria-disabled="true">${cek ? '✓' : ''}</td>`;
+      }
     }
     return `<tr>
       <td class="pb-no">${i + 1}</td>
@@ -241,7 +256,7 @@ function pbRenderTabel() {
     </div>
   </div></div>`;
 
-  pbStatus(`${BULAN_ID[meta.m - 1]} ${meta.y} · ${n} hari · merah = Sabtu-Minggu + libur nasional + tanggal merah menu ini · klik kotak tanggal untuk centang (✓), klik lagi untuk menghapus.`);
+  pbStatus(`${BULAN_ID[meta.m - 1]} ${meta.y} · ${n} hari · merah = Sabtu-Minggu + libur nasional + tanggal merah menu ini · klik kotak tanggal sampai hari ini untuk centang (✓), klik lagi untuk menghapus. Kotak setelah hari ini terkunci.`);
 }
 
 function pbRenderManual() {
@@ -309,6 +324,7 @@ async function muatPekerjaanBulanan() {
 async function pbKlikSel(td) {
   if (!pbDataSiap) return alert(pbPesanTabel(pbGalatTabel));
   const tgl = td.dataset.pbTgl;
+  if (!tgl || tgl > pbHariIni()) return;
   const job = Number(td.dataset.pbJob);
   const key = job + '|' + tgl;
   if (pbSibuk.has(key)) return;

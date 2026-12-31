@@ -99,10 +99,12 @@ function akunDiblokir(p) {
 function terapkanRole() {
   const terbatas = hanyaJurnal();
   const navJurnal = $('#nav-jurnal');
-  const navPengguna = $('#nav-pengguna');
   const navPortal = $('[data-nav="portal"]');
   if (navJurnal) navJurnal.classList.toggle('hidden', false);
-  if (navPengguna) navPengguna.classList.toggle('hidden', !adalahAdmin());
+  // Menu Pengguna ada di sidebar dan bottom nav; keduanya hanya untuk admin.
+  document.querySelectorAll('[data-nav="pengguna"]').forEach((x) => {
+    x.classList.toggle('hidden', !adalahAdmin());
+  });
   // Portal Pembelajaran: untuk admin, pegawai, dan guru
   const bolehPortal = adalahAdmin() || peran() === 'pegawai' || peran() === 'guru';
   if (navPortal) navPortal.classList.toggle('hidden', !bolehPortal);
@@ -118,6 +120,10 @@ function terapkanRole() {
   document.querySelectorAll('[data-nav="pekerjaan-bulanan"]').forEach((x) => {
     x.classList.toggle('hidden', !bolehPekerjaanBulanan());
   });
+  // Admin (menu banyak): bottom bar HP bisa digeser horizontal agar tidak rapat.
+  // Harus dijalankan sebelum return untuk role terbatas di bawah.
+  const bnNav = document.getElementById('bottomnav');
+  if (bnNav) bnNav.classList.toggle('bn-scroll', adalahAdmin());
   if (!terbatas) return;
   document.querySelectorAll('#sidebar [data-nav], #bottomnav [data-nav]').forEach((x) => {
     const boleh = x.dataset.nav === 'jurnal' || x.dataset.nav === 'portal'
@@ -137,9 +143,6 @@ function terapkanRole() {
   if (flatSb) flatSb.classList.toggle('hidden', !(peran() === 'guru' && bolehAbsensiSiswa()));
   const flatBn = $('#bn-absensi-siswa');
   if (flatBn) flatBn.classList.toggle('hidden', !(peran() === 'guru' && bolehAbsensiSiswa()));
-  // Admin (menu banyak): bottom bar HP boleh digeser horizontal agar tidak rapat.
-  const bnNav = document.getElementById('bottomnav');
-  if (bnNav) bnNav.classList.toggle('bn-scroll', adalahAdmin());
   const nama = (profilSaya && profilSaya.nama) || session.user.email;
   const ue = $('#user-email');
   if (ue) ue.textContent = nama + ' (' + peran() + ')';
@@ -312,6 +315,21 @@ function tandaiGrupSiswa(v) {
   const bn = $('#bn-grup-siswa'); if (bn) bn.dataset.active = dalam;
 }
 
+/* Bottom nav admin bisa digeser horizontal: pastikan menu aktif selalu terlihat. */
+function gulirItemAktifBn() {
+  const nav = document.getElementById('bottomnav');
+  if (!nav || !nav.classList.contains('bn-scroll')) return;
+  const aktif = nav.querySelector('.bn-item[data-active="true"]:not(.hidden)');
+  if (!aktif) return;
+  requestAnimationFrame(() => {
+    const nr = nav.getBoundingClientRect();
+    const ar = aktif.getBoundingClientRect();
+    if (ar.left >= nr.left && ar.right <= nr.right) return;
+    const kiri = nav.scrollLeft + (ar.left - nr.left) - (nav.clientWidth - ar.width) / 2;
+    nav.scrollTo({ left: Math.max(0, kiri), behavior: 'smooth' });
+  });
+}
+
 function route() {
   const semua = ['dashboard', 'guru', 'berkas', 'mutasi-masuk', 'mutasi-keluar', 'database-siswa', 'absensi-siswa', 'identitas-sekolah', 'data-barang', 'f1', 'f2', 'f3', 'absensi', 'arsip', 'jurnal', 'portal', 'pengguna', 'pekerjaan-bulanan'];
   let h = location.hash.slice(1);
@@ -329,6 +347,7 @@ function route() {
     if (h === 'portal' && typeof window.muatPortalIframe === 'function') window.muatPortalIframe();
     if (h === 'absensi-siswa' && typeof muatAbsensiSiswa === 'function') muatAbsensiSiswa();
     if (h === 'pekerjaan-bulanan' && typeof muatPekerjaanBulanan === 'function') muatPekerjaanBulanan();
+    gulirItemAktifBn();
     return;
   }
   const v = semua.includes(h) ? h : 'dashboard';
@@ -370,6 +389,7 @@ function route() {
   if (bnDaftar1) bnDaftar1.dataset.active = dalamGrupDaftar1;
   // Tutup bottom sheet saat pindah menu
   tutupBnSheet();
+  gulirItemAktifBn();
 }
 
 /* ---------- Kartu 1: tanggal real time ---------- */
