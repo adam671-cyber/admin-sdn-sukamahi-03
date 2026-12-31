@@ -17,9 +17,11 @@ const hanyaJurnal = () => peran() === 'guru' || peran() === 'pegawai' || peran()
 const adalahAdmin = () => peran() === 'admin';
 // Absensi siswa: admin + guru (rombel binaan dibatasi RLS). Pegawai/kepsek tidak.
 const bolehAbsensiSiswa = () => adalahAdmin() || peran() === 'guru';
-// Daftar Pekerjaan Bulanan: khusus admin + pegawai aktif bernama Damah.
+// Daftar Pekerjaan Bulanan: khusus admin + pegawai aktif bernama Damah
+// (dikenali dari nama profil atau nama Data Pegawai yang ditautkan di menu Pengguna).
+const adalahNamaDamah = (v) => String(v || '').trim().toLowerCase() === 'damah';
 const adalahPegawaiDamah = () => peran() === 'pegawai'
-  && String((profilSaya && profilSaya.nama) || '').trim().toLowerCase() === 'damah';
+  && (adalahNamaDamah(profilSaya && profilSaya.nama) || adalahNamaDamah(profilSaya && profilSaya.guru_nama));
 const bolehPekerjaanBulanan = () => adalahAdmin() || adalahPegawaiDamah();
 
 
@@ -62,7 +64,17 @@ async function paksaKeluar(tujuan) {
 async function muatProfil() {
   try {
     const { data, error } = await sb.from('profiles').select('*').eq('id', session.user.id).single();
-    if (data) return data;
+    if (data) {
+      // Nama akun bisa berisi email; nama petugas sebenarnya ada di Data Pegawai
+      // yang ditautkan lewat profiles.guru_id (dipakai untuk akses menu khusus).
+      if (data.guru_id != null) {
+        try {
+          const { data: g } = await sb.from('guru').select('nama').eq('id', data.guru_id).maybeSingle();
+          if (g) data.guru_nama = g.nama;
+        } catch { /* kolom guru_id belum ada atau Data Pegawai tak terbaca */ }
+      }
+      return data;
+    }
     if (error && error.code !== 'PGRST116') console.warn('Profil belum ada:', error.message);
     return null;
   } catch (e) {
