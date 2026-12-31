@@ -58,13 +58,25 @@ if not flask_secret_key or flask_secret_key.startswith("your_"):
     flask_secret_key = secrets.token_hex(32)
 app.secret_key = flask_secret_key
 
+# Nonce CSP per request untuk script inline (pengganti 'unsafe-inline').
+@app.before_request
+def siapkan_csp_nonce():
+    g.csp_nonce = secrets.token_urlsafe(16)
+
+
+@app.context_processor
+def injeksi_csp_nonce():
+    return {"csp_nonce": getattr(g, "csp_nonce", "")}
+
+
 # Allow iframe embedding for portal feature
 @app.after_request
 def set_frame_options(response):
+    nonce = getattr(g, "csp_nonce", "")
     response.headers.pop('X-Frame-Options', None)
     response.headers['Content-Security-Policy'] = (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
+        f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net; "
         "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
         "font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; "
         "img-src 'self' data: blob: https://*.supabase.co; "
@@ -298,7 +310,7 @@ HALAMAN_SSO = """<!DOCTYPE html>
   <h1>Menyiapkan sesi portal&hellip;</h1>
   <p id="pesan">Mohon tunggu sebentar.</p>
 </main>
-<script>
+<script nonce="__CSP_NONCE__">
 (function () {
   var pesan = document.getElementById('pesan');
   var token = '';
@@ -642,7 +654,7 @@ def sso():
         return respons
 
     # GET: halaman penukar token fragment -> kuki sesi.
-    return HALAMAN_SSO
+    return HALAMAN_SSO.replace("__CSP_NONCE__", getattr(g, "csp_nonce", ""))
 
 
 @app.route('/', methods=['GET', 'POST'])
