@@ -1,9 +1,12 @@
 /* Absensi pegawai: rekap bulanan + tanggal merah (otomatis + manual) */
-/* Tanggal merah manual disimpan di tabel absensi_libur Supabase agar
-   konsisten antar perangkat; localStorage hanya cadangan bila tabel belum ada. */
+/* Tanggal merah manual PEGAWAI/GURU disimpan di tabel absensi_libur_pegawai
+   Supabase agar konsisten antar perangkat dan TERPISAH dari tanggal merah
+   absensi siswa (tabel absensi_libur). localStorage hanya cadangan bila tabel
+   belum ada. */
 const BULAN_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const LIBUR_PEGAWAI_TABLE = 'absensi_libur_pegawai';
 const liburCache = new Map();
-let absensiGuru = [], absensiMap = new Map(), absensiLibur = new Map();
+let absensiGuru = [], absensiMap = new Map(), absensiLibur = new Map(), absensiLiburManual = new Map();
 
 const merahManual = () => { try { return JSON.parse(localStorage.getItem('tanggal_merah') || '{}'); } catch { return {}; } };
 const simpanManual = (o) => localStorage.setItem('tanggal_merah', JSON.stringify(o));
@@ -24,23 +27,32 @@ const tglKey = (bln, d) => bln + '-' + String(d).padStart(2, '0');
 
 async function liburBulan(bln) {
   if (liburCache.has(bln)) return liburCache.get(bln);
-  const m = new Map(Object.entries(merahManual()).filter(([k]) => String(k).startsWith(bln)));
+  const m = new Map();
+  const manual = new Map();
+  Object.entries(merahManual()).forEach(([k, v]) => {
+    if (String(k).startsWith(bln)) { m.set(k, v); manual.set(k, v); }
+  });
   try {
     const r = await fetch(`https://date.nager.at/api/v3/publicholidays/${bln.slice(0, 4)}/ID`);
     if (r.ok) (await r.json()).forEach((h) => { if (String(h.date).startsWith(bln) && !m.has(h.date)) m.set(h.date, h.localName || h.name); });
   } catch { /* offline: tetap jalan, hanya Sabtu-Minggu + manual */ }
-  // Tanggal merah manual dari database (admin). Bila tabel belum ada, pakai localStorage.
+  // Tanggal merah manual khusus pegawai/guru dari database (admin).
+  // Bila tabel belum ada, pakai localStorage cadangan.
   try {
-    const { data, error } = await sb.from('absensi_libur').select('tanggal,keterangan')
+    const { data, error } = await sb.from(LIBUR_PEGAWAI_TABLE).select('tanggal,keterangan')
       .gte('tanggal', bln + '-01').lte('tanggal', tglKey(bln, hariDiBulan(bln)));
     if (!error) {
-      (data || []).forEach((h) => m.set(h.tanggal, h.keterangan));
-      liburCache.set(bln, m);
-      return m;
+      (data || []).forEach((h) => {
+        const k = String(h.tanggal).slice(0, 10);
+        const ket = h.keterangan || 'Libur';
+        m.set(k, ket);
+        manual.set(k, ket);
+      });
     }
   } catch { /* tabel belum ada: lanjut dengan localStorage */ }
-  liburCache.set(bln, m);
-  return m;
+  const hasil = { map: m, manual };
+  liburCache.set(bln, hasil);
+  return hasil;
 }
 
 const liburNasionalCache = new Map();
@@ -61,9 +73,9 @@ async function liburNasionalTahun(tahun) {
 }
 
 /* Tanggal kerja terakhir untuk TTD laporan F1/F2/F3: Sabtu-Minggu, libur
-   nasional, dan tanggal merah manual localStorage. Entri absensi_libur
-   (mis. libur semester) sengaja tidak dipakai agar tanggal TTD tidak mundur
-   ke hari sebelum masa libur. */
+   nasional, dan tanggal merah manual pegawai (localStorage cadangan). Entri
+   tabel DB sengaja tidak dipakai agar tanggal TTD tidak mundur ke hari
+   sebelum masa libur. */
 async function tanggalKerjaTerakhir(bulan, tahun) {
   const pad = (n) => String(n).padStart(2, '0');
   const periode = `${tahun}-${pad(bulan)}`;
@@ -92,7 +104,7 @@ async function tanggalKerjaTerakhir(bulan, tahun) {
 async function muatAbsensi() {
   const bln = blnVal();
   if (!$('#a-bulan').value) $('#a-bulan').value = bln;
-  const [{ data: g, error: e1 }, { data: a, error: e2 }, libur] = await Promise.all([
+  const [{ data: g, error: e1 }, { data: a, error: e2 }, liburData] = await Promise.all([
     sb.from('guru').select('*').order('nama'),
     sb.from('absensi').select('*').gte('tanggal', bln + '-01').lte('tanggal', tglKey(bln, hariDiBulan(bln))),
     liburBulan(bln),
@@ -104,7 +116,8 @@ async function muatAbsensi() {
     absensiGuru.sort(bandingGuru);
   } catch { absensiGuru.sort((a, b) => String(a.nama || '').localeCompare(String(b.nama || ''), 'id')); }
   absensiMap = new Map((a || []).map((x) => [x.tanggal + '|' + x.guru_id, x]));
-  absensiLibur = libur;
+  absensiLibur = liburData.map;
+  absensiLiburManual = liburData.manual;
   renderRekap(bln);
   renderDaftarMerah(bln);
 }
@@ -175,14 +188,14 @@ function renderRekap(bln) {
     <div class="min-w-[14rem] flex-1"><p>Catatan Khusus :</p><div class="mt-4 space-y-4"><div class="border-b border-dotted border-ink/60"></div><div class="border-b border-dotted border-ink/60"></div><div class="border-b border-dotted border-ink/60"></div></div></div>
     <div class="w-64 shrink-0"><p>Cikarang Pusat, <span class="ml-6">${BULAN_ID[m - 1]} ${y}</span></p><p>Kepala Sekolah,</p><p class="mt-14 font-bold underline">${esc(k.nama)}</p><p>NIP. ${esc(k.nip)}</p></div>
   </div>` : '';
-  $('#ab-jumlah').textContent = `${absensiGuru.length} pegawai · ${BULAN_ID[m - 1]} ${y} · merah: Sabtu-Minggu + libur nasional + input manual`;
+  $('#ab-jumlah').textContent = `${absensiGuru.length} pegawai · ${BULAN_ID[m - 1]} ${y} · merah: Sabtu-Minggu + libur nasional + input manual pegawai (terpisah dari absensi siswa)`;
 }
 
 function renderDaftarMerah(bln) {
   const ul = $('#m-daftar'); if (!ul) return;
   const semua = {};
-  absensiLibur.forEach((ket, k) => {
-    if (String(k).startsWith(bln) && !/^(Hari Minggu|Hari Sabtu)$/.test(ket)) semua[k] = ket;
+  absensiLiburManual.forEach((ket, k) => {
+    if (String(k).startsWith(bln)) semua[k] = ket;
   });
   const rows = Object.entries(semua).sort(([a], [b]) => a < b ? -1 : 1);
   ul.innerHTML = rows.map(([k, ket]) => `<li class="flex items-center gap-2 rounded-lg border border-ink/10 px-2 py-1.5 text-xs"><span class="font-semibold whitespace-nowrap">${esc(k.split('-').reverse().join('/'))}</span><span class="flex-1 truncate">${esc(ket)}</span><button data-hapus-merah="${esc(k)}" class="text-red-700 hover:underline">Hapus</button></li>`).join('')
@@ -195,13 +208,15 @@ $('#m-simpan').onclick = async () => {
   const tanggal = $('#m-tanggal').value, ket = $('#m-ket').value.trim();
   if (!tanggal) return alert('Pilih tanggal dulu.');
   if (!ket) return alert('Isi keterangan tanggal merah.');
+  const bln = blnVal();
+  if (!tanggal.startsWith(bln)) return alert('Tanggal di luar bulan yang sedang ditampilkan (' + bln + ').');
   const d = new Date(tanggal + 'T00:00:00');
   if (d.getDay() === 0 || d.getDay() === 6) return alert('Sabtu-Minggu sudah otomatis merah, tidak perlu ditambah.');
-  // Simpan ke database (admin). Bila tabel belum ada, jatuh ke localStorage.
-  const { error } = await sb.from('absensi_libur').upsert({ tanggal, keterangan: ket }, { onConflict: 'tanggal' });
+  // Simpan ke database khusus pegawai/guru (admin). Bila tabel belum ada, jatuh ke localStorage.
+  const { error } = await sb.from(LIBUR_PEGAWAI_TABLE).upsert({ tanggal, keterangan: ket }, { onConflict: 'tanggal' });
   if (error) {
     if (!tabelBelumAda(error)) {
-      console.error('Gagal menyimpan tanggal merah:', error);
+      console.error('Gagal menyimpan tanggal merah pegawai:', error);
       return alert('Gagal menyimpan tanggal merah. Coba lagi atau hubungi admin.');
     }
     const semua = merahManual();
@@ -215,7 +230,7 @@ $('#m-simpan').onclick = async () => {
 $('#m-daftar').onclick = async (e) => {
   const k = e.target.dataset.hapusMerah; if (!k) return;
   if (!confirm('Hapus tanggal merah ' + k + '?')) return;
-  const { error } = await sb.from('absensi_libur').delete().eq('tanggal', k);
+  const { error } = await sb.from(LIBUR_PEGAWAI_TABLE).delete().eq('tanggal', k);
   if (error) {
     if (!tabelBelumAda(error)) {
       console.error('Gagal menghapus tanggal merah:', error);

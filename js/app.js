@@ -17,6 +17,10 @@ const hanyaJurnal = () => peran() === 'guru' || peran() === 'pegawai' || peran()
 const adalahAdmin = () => peran() === 'admin';
 // Absensi siswa: admin + guru (rombel binaan dibatasi RLS). Pegawai/kepsek tidak.
 const bolehAbsensiSiswa = () => adalahAdmin() || peran() === 'guru';
+// Daftar Pekerjaan Bulanan: khusus admin + pegawai aktif bernama Damah.
+const adalahPegawaiDamah = () => peran() === 'pegawai'
+  && String((profilSaya && profilSaya.nama) || '').trim().toLowerCase() === 'damah';
+const bolehPekerjaanBulanan = () => adalahAdmin() || adalahPegawaiDamah();
 
 
 /* ---------- SheetJS (library Excel) bersama ----------
@@ -98,9 +102,15 @@ function terapkanRole() {
   // Kartu "Database siswa" di dashboard hanya untuk admin.
   const kartuSiswa = $('#kartu-siswa');
   if (kartuSiswa) kartuSiswa.classList.toggle('hidden', !adalahAdmin());
+  // Menu "Daftar Pekerjaan Bulanan": hanya admin + pegawai atas nama Damah.
+  document.querySelectorAll('[data-nav="pekerjaan-bulanan"]').forEach((x) => {
+    x.classList.toggle('hidden', !bolehPekerjaanBulanan());
+  });
   if (!terbatas) return;
   document.querySelectorAll('#sidebar [data-nav], #bottomnav [data-nav]').forEach((x) => {
-    const boleh = x.dataset.nav === 'jurnal' || x.dataset.nav === 'portal' || (x.dataset.nav === 'absensi-siswa' && bolehAbsensiSiswa());
+    const boleh = x.dataset.nav === 'jurnal' || x.dataset.nav === 'portal'
+      || (x.dataset.nav === 'absensi-siswa' && bolehAbsensiSiswa())
+      || (x.dataset.nav === 'pekerjaan-bulanan' && bolehPekerjaanBulanan());
     if (!boleh) x.classList.add('hidden');
   });
   // Role terbatas (guru/pegawai/kepsek): sembunyikan semua tombol grup di bottom nav (HP).
@@ -146,7 +156,9 @@ function terapkanRole() {
   if (hanyaJurnal()) {
     const bolehPortal = adalahAdmin() || peran() === 'pegawai' || peran() === 'guru';
     const h0 = location.hash;
-    const diizinkan = h0 === '#jurnal' || (h0 === '#portal' && bolehPortal) || (h0 === '#absensi-siswa' && bolehAbsensiSiswa());
+    const diizinkan = h0 === '#jurnal' || (h0 === '#portal' && bolehPortal)
+      || (h0 === '#absensi-siswa' && bolehAbsensiSiswa())
+      || (h0 === '#pekerjaan-bulanan' && bolehPekerjaanBulanan());
     if (!diizinkan) location.hash = h0 === '#database-siswa' && bolehAbsensiSiswa() ? '#absensi-siswa' : '#jurnal';
     route();
     return;
@@ -289,12 +301,14 @@ function tandaiGrupSiswa(v) {
 }
 
 function route() {
-  const semua = ['dashboard', 'guru', 'berkas', 'mutasi-masuk', 'mutasi-keluar', 'database-siswa', 'absensi-siswa', 'identitas-sekolah', 'data-barang', 'f1', 'f2', 'f3', 'absensi', 'arsip', 'jurnal', 'portal', 'pengguna'];
+  const semua = ['dashboard', 'guru', 'berkas', 'mutasi-masuk', 'mutasi-keluar', 'database-siswa', 'absensi-siswa', 'identitas-sekolah', 'data-barang', 'f1', 'f2', 'f3', 'absensi', 'arsip', 'jurnal', 'portal', 'pengguna', 'pekerjaan-bulanan'];
   let h = location.hash.slice(1);
   if (hanyaJurnal()) {
     const bolehPortal = adalahAdmin() || peran() === 'pegawai' || peran() === 'guru';
     if (h === 'database-siswa' && bolehAbsensiSiswa()) { location.hash = '#absensi-siswa'; h = 'absensi-siswa'; }
-    const diizinkan = h === 'jurnal' || (h === 'portal' && bolehPortal) || (h === 'absensi-siswa' && bolehAbsensiSiswa());
+    const diizinkan = h === 'jurnal' || (h === 'portal' && bolehPortal)
+      || (h === 'absensi-siswa' && bolehAbsensiSiswa())
+      || (h === 'pekerjaan-bulanan' && bolehPekerjaanBulanan());
     if (!diizinkan) { location.hash = '#jurnal'; h = 'jurnal'; }
     semua.forEach((n) => { const el = $('#view-' + n); if (el) el.classList.toggle('hidden', n !== h); });
     document.querySelectorAll('[data-nav]').forEach((x) => { x.dataset.active = x.dataset.nav === h; });
@@ -302,10 +316,12 @@ function route() {
     if (h === 'jurnal' && typeof muatJurnal === 'function') muatJurnal();
     if (h === 'portal' && typeof window.muatPortalIframe === 'function') window.muatPortalIframe();
     if (h === 'absensi-siswa' && typeof muatAbsensiSiswa === 'function') muatAbsensiSiswa();
+    if (h === 'pekerjaan-bulanan' && typeof muatPekerjaanBulanan === 'function') muatPekerjaanBulanan();
     return;
   }
   const v = semua.includes(h) ? h : 'dashboard';
   if ((v === 'pengguna' || v === 'identitas-sekolah' || v === 'data-barang' || v === 'f1' || v === 'f2' || v === 'f3') && !adalahAdmin()) { location.hash = '#dashboard'; return; }
+  if (v === 'pekerjaan-bulanan' && !bolehPekerjaanBulanan()) { location.hash = '#dashboard'; return; }
   semua.forEach((n) => { const el = $('#view-' + n); if (el) el.classList.toggle('hidden', n !== v); });
   if (v === 'database-siswa' && typeof muatSiswa === 'function') muatSiswa();
   if (v === 'absensi-siswa' && typeof muatAbsensiSiswa === 'function') muatAbsensiSiswa();
@@ -316,6 +332,7 @@ function route() {
   if (v === 'jurnal' && typeof muatJurnal === 'function') muatJurnal();
   if (v === 'portal' && typeof window.muatPortalIframe === 'function') window.muatPortalIframe();
   if (v === 'pengguna' && typeof muatPengguna === 'function') muatPengguna();
+  if (v === 'pekerjaan-bulanan' && typeof muatPekerjaanBulanan === 'function') muatPekerjaanBulanan();
   if (v === 'identitas-sekolah' && typeof muatIdentitas === 'function') muatIdentitas();
   if (v === 'data-barang' && typeof muatDataBarang === 'function') muatDataBarang();
   if (v === 'f1' && typeof muatF1 === 'function') muatF1();

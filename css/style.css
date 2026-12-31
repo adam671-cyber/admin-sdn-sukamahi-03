@@ -528,3 +528,46 @@ html.dark .f1-paper input { background: transparent !important; color: #000 !imp
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.8);
 }
+
+/* ---------- Daftar Pekerjaan Bulanan (OB / Petugas Kebersihan) ---------- */
+.pb-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid rgba(20, 35, 29, .12); }
+.pb-paper {
+  background: #fff; color: #111;
+  font-family: 'Times New Roman', Times, serif;
+  min-width: 1120px; padding: 16px 18px 20px;
+}
+.pb-judul { text-align: center; font-weight: 700; font-size: 13px; line-height: 1.35; margin: 0; }
+.pb-judul.pb-sub { font-size: 12px; }
+.pb-info { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 12px 0 4px; }
+.pb-bulan { text-align: left; font-weight: 700; font-size: 12px; margin: 0; letter-spacing: .02em; }
+.pb-paper table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.pb-paper th, .pb-paper td {
+  border: 1px solid #222; text-align: center; vertical-align: middle;
+  padding: 2px; color: #111; font-size: 11px; line-height: 1.2; background: #fff;
+}
+.pb-paper thead th { height: 26px; font-weight: 700; }
+.pb-paper thead tr:first-child th { font-size: 11px; }
+.pb-paper .pb-hari { padding: 3px 0; font-size: 11px; }
+.pb-paper .pb-no { font-weight: 700; }
+.pb-paper .pb-nama { text-align: left; padding: 4px 6px; font-weight: 700; font-size: 11px; }
+.pb-paper tbody td { height: 38px; }
+.pb-paper .pb-sel { font-size: 17px; font-weight: 700; line-height: 1; padding: 0; }
+.pb-paper .pb-bisa { cursor: pointer; user-select: none; }
+.pb-paper .pb-bisa:hover { background: #e8f0ec; }
+.pb-paper .pb-bisa:focus-visible { outline: 2px solid #1F6B4F; outline-offset: -2px; }
+.pb-paper .pb-cek { color: #111; }
+.pb-paper .pb-merah { background: #dc2626 !important; color: #fff !important; padding: 0 !important; }
+.pb-paper td.pb-merah { height: auto; }
+.pb-paper .pb-vert {
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  margin: 0 auto; white-space: nowrap;
+  font-size: 10px; font-weight: 700; line-height: 1;
+}
+.pb-ttd { display: flex; justify-content: flex-end; margin-top: 16px; font-size: 11px; }
+.pb-ttd-inner { min-width: 250px; text-align: left; }
+.pb-ttd-inner p { margin: 0; line-height: 1.5; }
+.pb-ttd-nama { margin-top: 54px !important; font-weight: 700; text-decoration: underline; }
+html.dark .pb-paper { background: #fff !important; color: #111 !important; }
+html.dark .pb-paper th, html.dark .pb-paper td { background-color: #fff; color: #111; }
+html.dark .pb-paper .pb-merah { background: #dc2626 !important; color: #fff !important; }
+html.dark .pb-paper .pb-bisa:hover { background: #e8f0ec; }

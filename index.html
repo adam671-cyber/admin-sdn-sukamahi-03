@@ -141,6 +141,13 @@
         <img src="src/jurnal.png" alt="" aria-hidden="true" class="side-logo">
         <span class="side-label">Jurnal Harian</span>
       </a>
+      <a href="#pekerjaan-bulanan" data-nav="pekerjaan-bulanan" id="nav-pekerjaan-bulanan" class="side-item hidden" title="Daftar Pekerjaan Bulanan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <rect x="5" y="4" width="14" height="17" rx="2" />
+          <path d="M9 4V3h6v1M8 9h8M8 13h8M8 17h5" />
+        </svg>
+        <span class="side-label">Pekerjaan Bulanan</span>
+      </a>
       <a href="#absensi-siswa" data-nav="absensi-siswa" id="nav-absensi-siswa-flat" class="side-item hidden" title="Absensi Siswa">
         <img src="src/Logo-absen.png" alt="" aria-hidden="true" class="side-logo">
         <span class="side-label">Absensi Siswa</span>
@@ -201,6 +208,13 @@
     <a href="#jurnal" data-nav="jurnal" class="bn-item" title="Jurnal Harian">
       <img src="src/jurnal.png" alt="" aria-hidden="true" class="bn-logo">
       <span class="bn-label">Jurnal</span>
+    </a>
+    <a href="#pekerjaan-bulanan" data-nav="pekerjaan-bulanan" id="bn-pekerjaan-bulanan" class="bn-item hidden" title="Daftar Pekerjaan Bulanan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <rect x="5" y="4" width="14" height="17" rx="2" />
+        <path d="M9 4V3h6v1M8 9h8M8 13h8M8 17h5" />
+      </svg>
+      <span class="bn-label">Pekerjaan</span>
     </a>
     <a href="#absensi-siswa" data-nav="absensi-siswa" id="bn-absensi-siswa" class="bn-item hidden" title="Absensi Siswa">
       <img src="src/Logo-absen.png" alt="" aria-hidden="true" class="bn-logo">
@@ -562,12 +576,13 @@
           </div>
           <div id="a-ttd" class="mt-4"></div>
           <details class="mt-3 text-sm">
-            <summary class="cursor-pointer font-semibold">Input tanggal merah</summary>
+            <summary class="cursor-pointer font-semibold">Input tanggal merah pegawai/guru (terpisah dari absensi siswa)</summary>
+            <p class="mt-1 text-xs text-ink/60">Tanggal merah di sini hanya berlaku untuk Absensi Pegawai/Guru dan tidak memengaruhi absensi siswa. Sabtu-Minggu dan libur nasional otomatis merah.</p>
             <div class="mt-2 flex flex-wrap items-end gap-2">
               <label class="text-sm font-semibold">Tanggal <input id="m-tanggal" type="date"
                   class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal"></label>
               <label class="text-sm font-semibold">Keterangan <input id="m-ket" type="text"
-                  placeholder="cth: Maulid Nabi Muhammad SAW"
+                  placeholder="cth: Cuti bersama / libur pegawai"
                   class="ml-1 rounded-lg border border-ink/20 px-3 py-1.5 text-sm font-normal min-w-[16rem]"></label>
               <button id="m-simpan"
                 class="rounded-lg bg-hijau text-white text-sm font-semibold px-4 py-2 hover:bg-ink">Simpan tanggal
@@ -576,6 +591,10 @@
             <ul id="m-daftar" class="mt-2 grid gap-1.5 sm:grid-cols-2"></ul>
           </details>
         </article>
+      </section>
+      <!-- DAFTAR PEKERJAAN BULANAN (admin + pegawai Damah) -->
+      <section id="view-pekerjaan-bulanan" class="hidden space-y-3">
+        <div id="pb-root"></div>
       </section>
       <!-- JURNAL HARIAN -->
       <section id="view-jurnal" class="hidden space-y-3">
@@ -908,6 +927,7 @@
   <script src="js/barang.js"></script>
   <script src="js/f3.js"></script>
   <script src="js/absensi-siswa.js"></script>
+  <script src="js/pekerjaan-bulanan.js"></script>
 </body>
 
 </html>
