@@ -1,10 +1,12 @@
 -- ===== 026: DAFTAR PEKERJAAN BULANAN (OB / PETUGAS KEBERSIHAN) =====
 -- Jalankan di Supabase SQL Editor (idempoten, aman diulang).
--- Prasyarat: 002 (profiles + fungsi role).
+-- Prasyarat: 002 (profiles + fungsi role), 004 (profiles.guru_id).
 --
 -- Menu ini khusus:
 --   * role admin aktif (semua admin), dan
---   * role pegawai aktif dengan nama profil "Damah" (tanpa membedakan huruf besar/kecil).
+--   * role pegawai aktif dengan nama profil "Damah" ATAU nama Data Pegawai
+--     yang ditautkan lewat profiles.guru_id (menu Pengguna) = "Damah"
+--     (tanpa membedakan huruf besar/kecil).
 -- Role lain (guru, kepsek, pegawai selain Damah) tidak mendapat akses baca/tulis.
 --
 -- Tabel:
@@ -15,8 +17,14 @@
 
 do $$
 begin
-  if to_regclass('public.profiles') is null then
-    raise exception 'Tabel public.profiles belum ada. Jalankan migrasi 002_jurnal_harian.sql lebih dulu.';
+  if to_regclass('public.profiles') is null or to_regclass('public.guru') is null then
+    raise exception 'Tabel public.profiles/public.guru belum ada. Jalankan migrasi 002_jurnal_harian.sql lebih dulu.';
+  end if;
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles' and column_name = 'guru_id'
+  ) then
+    raise exception 'Kolom profiles.guru_id belum ada. Jalankan migrasi 004_profiles_guru_link.sql lebih dulu.';
   end if;
 end $$;
 
@@ -33,11 +41,18 @@ as $$
   select exists (
     select 1
     from public.profiles p
+    left join public.guru g on g.id = p.guru_id
     where p.id = auth.uid()
       and p.is_active
       and (
         p.role = 'admin'
-        or (p.role = 'pegawai' and lower(btrim(coalesce(p.nama, ''))) = 'damah')
+        or (
+          p.role = 'pegawai'
+          and (
+            lower(btrim(coalesce(p.nama, ''))) = 'damah'
+            or lower(btrim(coalesce(g.nama, ''))) = 'damah'
+          )
+        )
       )
   );
 $$;
